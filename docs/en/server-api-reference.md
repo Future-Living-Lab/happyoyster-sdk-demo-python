@@ -116,7 +116,11 @@ The ticket is valid for 30 minutes and is consumed once by `enter-travel`. Refre
 
 `async=false` holds the HTTP request for a long time and is not recommended as the main server-side path.
 
-The server owns World creation / management, credential exchange, Travel history and artifacts, and full ScriptList updates. The client SDK owns entering the Travel, RTC / playback, and the remaining runtime controls. To enter, the client authenticates `POST /openapi/v1/travels/enter-travel` with the temporary Key, sends the ticket in the body, and may pass the JSON integer `maxExperienceTimeSec` for Adventure (`60` / `90` / `120`, default `60`; ignored for Directing). It should then read `output.data.noStreamAutoEndTimeoutSec`, poll `/openapi/v1/travels/status`, and report `clientStreamStatus` / `clientStreamStatusTimeMs` as needed. If the streaming state (e.g. `rtcStatus=PUSHING`) is still not observed after the timeout, call `POST /openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
+The server manages worlds, ticket exchange, Travel history and artifacts, and full ScriptList updates. The client SDK calls `POST /openapi/v1/travels/enter-travel` with the temporary key and ticket. The optional `maxExperienceTimeSec` sets the requested duration. Adventure 1.0 defaults to 60 seconds. The server configures its allowed durations, typically 60, 90, and 120 seconds. Adventure 2.0 also defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. Use the OpenAPI entry response’s `output.data.model` for this session’s capabilities and read the granted `maxExperienceTimeSec`, inherited `resolution`, and nullable pixel `width` and `height`. Treat unavailable fields in older responses as unknown. The client should then read `output.data.noStreamAutoEndTimeoutSec`, poll `/openapi/v1/travels/status`, and report `clientStreamStatus` / `clientStreamStatusTimeMs` as needed. If the streaming state (e.g. `rtcStatus=PUSHING`) is still not observed after the timeout, call `POST /openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
+
+Where the target deployment supports Adventure text instructions, the client can call `POST /openapi/v1/travels/instruct` during a running Travel. The response field `accepted=true` acknowledges submission. Read each execution outcome from `data.userInstructions[].status` in the `GET /openapi/v1/travels/status` response. Preset controls use the RTC DataChannel.
+
+See the [client OpenAPI reference](./openapi-client-api.md) for model mismatches, duration validation, duplicate text submissions, and publication states.
 
 The latest OpenAPI does not support passing `userAgent` via Query on any GET endpoint, and World-related POST bodies do not read `userAgent` either; use the HTTP `User-Agent` header for client identification. Only Travel control POST endpoints may explicitly pass `userAgent` in the body.
 
@@ -176,6 +180,7 @@ Request Body:
 | Field             | Type    | Required    | Description                                                        |
 | ----------------- | ------- | ----------- | ------------------------------------------------------------------ |
 | `mode`            | integer | Yes         | `1=adventure`, `2=directing`, `3=acting`                                              |
+| `model` | string | No | On deployments with model selection, requests an authorized world model for this `mode`. Omit it to use the mode’s default. The gateway still selects its App ID by `mode` |
 | `async`           | boolean | No          | Defaults to `true`; `false` waits synchronously and is easily interrupted by gateway timeouts |
 | `creationModel`   | string  | No          | `simple` (default) / `scriptlist`; only effective when `mode=2`    |
 | `prompt`          | string  | Conditional | Required for Adventure / Acting first_frame and Directing simple; forbidden for ScriptList |
@@ -185,7 +190,7 @@ Request Body:
 | `uploadMode`      | string  | No          | Adventure / Acting: `first_frame` only |
 | `aspectRatio` | string | No | Acting only: `9:16` (default) / `16:9`; image ratio must match |
 | `firstFrameImage` | object  | Conditional          | Required for Adventure / Acting and ScriptList; optional for Directing simple: `{ url or base64, referenceType }` |
-| `resolution`      | string  | No | Directing: `480p` (default) / `720p` |
+| `resolution` | string | No | Directing and Adventure 2.0 support `480p` (default) or `720p`. Adventure 2.0 inherits this setting on entry |
 | `layout`          | string  | No          | Directing: `Stable` / `Fast`                                           |
 | `narrative`       | string  | No          | Directing: `Calm` / `Dramatic` / `Normal`                              |
 | `inputImages`     | array   | No          | Additional reference images: `[{ url or base64, referenceType }]`       |
@@ -210,6 +215,7 @@ Response `output.data`:
 | `encryptedWorldId` | string      | Encrypted world ID, used for subsequent queries and credential exchange |
 | `status`           | string      | `generating` / `ready` / `failed`                              |
 | `firstFrame`       | string/null | First-frame image URL                                          |
+| `model` | string | World model bound at acceptance. An unsupported model or mode mismatch returns `400005`. Bailian checks entitlement. To change models, create another world from the original inputs and obtain a ticket for it |
 
 ### 3. Query Build Status
 
@@ -230,6 +236,8 @@ Response `output.data`:
 | `encryptedWorldId` | string       | Encrypted world ID                                         |
 | `status`           | string       | `generating` / `ready` / `failed`                          |
 | `firstFrame`       | string/null  | First-frame image URL                                      |
+| `model` | string | Model bound at creation, retained while building and after success or failure |
+| `width`, `height` | integer/null | Actual Adventure 2.0 pixel dimensions, nullable until known |
 | `name`             | string/null  | World name, usually returned after `ready`                 |
 | `mode`             | integer/null | `1=adventure`, `2=directing`, `3=acting`, usually returned after `ready`      |
 
@@ -253,6 +261,7 @@ Response `output.data`:
 | `name`             | string      | World name                                         |
 | `status`           | string      | World status                                       |
 | `mode`             | integer     | `1=adventure`, `2=directing`, `3=acting`                              |
+| `model` | string | Model bound when this world was created |
 | `prompt`           | string/null | Theme description used at creation time            |
 | `creationModel`    | string      | `simple` / `scriptlist`                            |
 | `previewUrl`       | string/null | World preview URL                                  |
@@ -293,7 +302,7 @@ Response `output.data`:
 | `expiresIn`        | integer | Validity in seconds: 1800 (30 minutes) |
 | `encryptedWorldId` | string  | Encrypted world ID                                                            |
 
-The ticket can be consumed only once. Refreshing the client's temporary API Key does not require a new ticket. After the client starts the Travel, if no stream is received within `noStreamAutoEndTimeoutSec` seconds, it should call `/openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
+Exchange the existing `encryptedWorldId` for a ticket. The entry response supplies the session model. The ticket can be consumed only once. Refreshing the client's temporary API Key does not require a new ticket. After the client starts the Travel, if no stream is received within `noStreamAutoEndTimeoutSec` seconds, it should call `/openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
 
 ### 6. Query World List
 
@@ -327,6 +336,7 @@ Response `output.data`:
 | `name`             | string      | World name             |
 | `status`           | string      | World status           |
 | `mode`             | integer     | `1=adventure`, `2=directing`, `3=acting`  |
+| `model` | string | Creation model of the world in this item |
 | `perspective`      | string/null | `first_person` / `third_person` |
 | `creationModel`    | string      | `simple` / `scriptlist` |
 | `uploadMode`       | string/null | `first_frame` (legacy records may contain `scenario_role`) |

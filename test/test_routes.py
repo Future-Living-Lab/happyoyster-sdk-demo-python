@@ -181,6 +181,7 @@ class RoutesTest(unittest.TestCase):
     def test_post_worlds_forwards_first_frame_fields(self):
         request_body = {
             "mode": 1,
+            "model": "example-adventure-model",
             "async": True,
             "perspective": "first_person",
             "prompt": "A neon oyster market at night",
@@ -191,10 +192,11 @@ class RoutesTest(unittest.TestCase):
             },
         }
 
-        fetch = RecordingFetch(response=json_response({"code": 0, "data": {"id": 1}}))
+        upstream = {"output": {"code": 0, "data": {"encryptedWorldId": "world-1", "model": request_body["model"]}}}
+        fetch = RecordingFetch(response=json_response(upstream))
         base_url = self.start_server(fetch)
 
-        status, _ = http_request(
+        status, body = http_request(
             f"{base_url}/server-api/worlds",
             method="POST",
             body=json.dumps(request_body).encode("utf-8"),
@@ -202,6 +204,7 @@ class RoutesTest(unittest.TestCase):
         )
 
         self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), upstream)
         call = fetch.last_call
         self.assertEqual(json.loads(call["body"].decode("utf-8")), request_body)
 

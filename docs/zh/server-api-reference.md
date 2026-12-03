@@ -116,7 +116,11 @@ ticket 有效期为 30 分钟，由 `enter-travel` 一次性消费。临时 API 
 
 `async=false` 会长时间占住 HTTP 请求，不建议作为服务端主路径。
 
-服务端负责 World 创建与管理、凭证换取、Travel 历史与产物，以及 ScriptList 全量更新；客户端 SDK 负责进房、RTC / 播放和其余运行中控制。进房时，客户端用临时 Key 鉴权 `POST /openapi/v1/travels/enter-travel`，在 body 中传 ticket，并可为 Adventure 传 JSON integer `maxExperienceTimeSec`（`60` / `90` / `120`，省略默认 `60`；Directing 忽略）。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+服务端负责世界管理、换票、Travel 历史与产物以及 ScriptList 全量更新。客户端 SDK 使用临时 Key 和 ticket 调用 `POST /openapi/v1/travels/enter-travel`。客户端可传 `maxExperienceTimeSec` 请求本局时长。Adventure 1.0 默认 60 秒，可用档位由服务端配置，通常为 60、90、120 秒。Adventure 2.0 也默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。从 OpenAPI 入场响应的 `output.data.model` 确定本局能力，读取获准总秒数 `maxExperienceTimeSec`、继承的 `resolution` 与可空的实际像素尺寸 `width`、`height`。旧响应缺字段时按未知处理。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+
+目标环境支持 Adventure 文本指令时，客户端可在运行中调用 `POST /openapi/v1/travels/instruct`。响应中的 `accepted=true` 表示已受理。逐条执行结果见 `GET /openapi/v1/travels/status` 响应中的 `data.userInstructions[].status`。预设按键沿用 RTC DataChannel。
+
+有关模型不兼容、时长校验、同文重复提交以及指令发布状态，请参阅[客户端 OpenAPI 文档](./openapi-client-api.md)。
 
 最新 OpenAPI 不支持任何 GET 接口通过 Query 传 `userAgent`，World 相关 POST body 也不读取 `userAgent`；客户端标识请使用 HTTP `User-Agent`，Travel 控制类 POST 才可在 body 中显式传 `userAgent`。
 
@@ -176,6 +180,7 @@ Query 和 Body 同时存在时，优先使用 Query。
 | 字段              | 类型    | 必填 | 说明                                              |
 | ----------------- | ------- | ---- | ------------------------------------------------- |
 | `mode`            | integer | 是   | `1=adventure`，`2=directing`，`3=acting`                             |
+| `model` | string | 否 | 目标环境支持模型选择时，可显式指定与 `mode` 匹配且账号获准的世界模型。省略时服务端使用该模式的默认模型。网关 App ID 仍由 `mode` 选择 |
 | `async`           | boolean | 否   | 默认 `true`；`false` 同步等待，容易被网关超时打断 |
 | `creationModel`   | string  | 否   | `simple`（默认）/ `scriptlist`；仅 `mode=2` 有效  |
 | `prompt`          | string  | 条件 | Adventure / Acting first_frame 与 Directing simple 必填；ScriptList 不接受 |
@@ -185,7 +190,7 @@ Query 和 Body 同时存在时，优先使用 Query。
 | `uploadMode`      | string  | 否   | Adventure / Acting：仅 `first_frame` |
 | `aspectRatio` | string | 否 | 仅 Acting：`9:16`（默认）/ `16:9`，图片画幅须匹配 |
 | `firstFrameImage` | object  | 条件   | Adventure / Acting 与 ScriptList 必填；Directing simple 可选：`{ url 或 base64, referenceType }` |
-| `resolution`      | string  | 否 | Directing：`480p`（默认）/ `720p` |
+| `resolution` | string | 否 | Directing 和 Adventure 2.0 支持 `480p`（默认）或 `720p`。2.0 进房继承世界创建档位 |
 | `layout`          | string  | 否   | Directing：`Stable` / `Fast`                          |
 | `narrative`       | string  | 否   | Directing：`Calm` / `Dramatic` / `Normal`             |
 | `inputImages`     | array   | 否   | 额外参考图：`[{ url 或 base64, referenceType }]`      |
@@ -210,6 +215,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `encryptedWorldId` | string      | 加密世界 ID，后续查询和换凭证使用 |
 | `status`           | string      | `generating` / `ready` / `failed` |
 | `firstFrame`       | string/null | 首帧图地址                        |
+| `model` | string | 受理时绑定的世界模型。不支持的模型或模式不匹配返回 `400005`。使用资格由百炼校验；换模型时用初始输入新建世界并重新取票 |
 
 ### 3. 查询构建状态
 
@@ -230,6 +236,8 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `encryptedWorldId` | string       | 加密世界 ID                                |
 | `status`           | string       | `generating` / `ready` / `failed`          |
 | `firstFrame`       | string/null  | 首帧图地址                                 |
+| `model` | string | 创建时绑定的世界模型，构建中、完成和失败时保持一致 |
+| `width`、`height` | integer/null | Adventure 2.0 已取得的实际像素尺寸；未知时为 `null` |
 | `name`             | string/null  | 世界名称，通常 `ready` 后返回              |
 | `mode`             | integer/null | `1=adventure`，`2=directing`，`3=acting`，通常 `ready` 后返回 |
 
@@ -253,6 +261,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `name`             | string      | 世界名称                    |
 | `status`           | string      | 世界状态                    |
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
+| `model` | string | 世界创建时绑定的模型 |
 | `prompt`           | string/null | 创建时的主题描述            |
 | `creationModel`    | string      | `simple` / `scriptlist`     |
 | `previewUrl`       | string/null | 世界预览地址                |
@@ -292,7 +301,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `expiresIn`        | integer | 有效期秒数：1800（30 分钟） |
 | `encryptedWorldId` | string  | 加密世界 ID                                                     |
 
-ticket 只能消费一次；客户端刷新临时 API Key 时无需重新换 ticket。开始体验后若在 `noStreamAutoEndTimeoutSec` 秒内未收到推流，应调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+换票请求沿用 `encryptedWorldId`，本局模型在进房时返回。ticket 只能消费一次；客户端刷新临时 API Key 时无需重新换 ticket。开始体验后若在 `noStreamAutoEndTimeoutSec` 秒内未收到推流，应调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
 
 ### 6. 查询世界列表
 
@@ -326,6 +335,7 @@ ticket 只能消费一次；客户端刷新临时 API Key 时无需重新换 tic
 | `name`             | string      | 世界名称                    |
 | `status`           | string      | 世界状态                    |
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
+| `model` | string | 此条记录对应世界的创建模型 |
 | `perspective`      | string/null | `first_person` / `third_person` |
 | `creationModel`    | string      | `simple` / `scriptlist` |
 | `uploadMode`       | string/null | `first_frame`（历史记录可能为 `scenario_role`） |

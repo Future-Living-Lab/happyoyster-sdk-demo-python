@@ -153,6 +153,18 @@ Note: in the latest OpenAPI DTOs, `mode` is a numeric type code. Creation, list 
 | `500001` | `INFERENCE_ALLOCATE_FAILED` | Failed to allocate inference resources                               |
 | `500000` | `SYSTEM_ERROR`              | System error; service exceptions are wrapped by the OpenAPI into this code      |
 
+Deployments supporting Adventure 2.0 also return the following business codes in `output.code`.
+
+| Business code | Condition |
+| --- | --- |
+| `400003` | `maxExperienceTimeSec` is not a JSON integer |
+| `400004` | The duration falls outside the model’s range or the older model’s configured tiers |
+| `400005` | The requested model is unsupported or incompatible with `mode`. Bailian separately checks entitlement |
+| `409001` | Entry failed because the world artifacts do not match the bound model |
+| `409002` | Entry failed because the stored world resolution is invalid |
+| `500002` | The text instruction processor was unavailable. Submission failed |
+| `500003` | The text instruction could not be queued. Submission failed |
+
 ### 4.5 Pagination
 
 For list endpoints, `output.data` is:
@@ -249,6 +261,8 @@ All "response data fields" below are located inside `output.data`.
 
 ### 1. Create World
 
+This section describes the December 2 Adventure 2.0 model and instruction contract. The public demo selects a fixed production App ID by `mode`. Run the checks on a deployment that supports the feature, using a model enabled for the account.
+
 `POST /openapi/v1/worlds`, main Key required.
 
 `async=false` waits synchronously for the build to complete, up to 120 seconds; after a timeout it degrades and returns `generating`. For third-party web main flows, using the default asynchronous mode and polling the build status is recommended.
@@ -258,6 +272,7 @@ Request body:
 | Field                         | Type    | Required | Description                                           |
 | ---------------------------- | ------- | ---- | ---------------------------------------------- |
 | `mode`                       | integer | Yes   | `1=adventure`, `2=directing`, `3=acting`                          |
+| `model` | string | No | On deployments with model selection, selects a world model available to the account for this `mode`. If omitted, the server uses the mode’s default model |
 | `async`                      | boolean | No   | Default `true`; `false` waits synchronously                  |
 | `creationModel`              | string  | No   | `simple` (default) / `scriptlist`; only effective for `mode=2` |
 | `prompt`                     | string  | Conditional | Required for Adventure / Acting first_frame and Directing simple; forbidden for ScriptList |
@@ -267,7 +282,7 @@ Request body:
 | `uploadMode`                 | string  | No   | Adventure / Acting: `first_frame` only |
 | `aspectRatio` | string | No | Acting only: `9:16` (default) / `16:9`; image ratio must match |
 | `firstFrameImage`            | object  | Conditional   | Required for Adventure / Acting and ScriptList; optional for Directing simple: `{ url or base64, referenceType }` |
-| `resolution`                 | string  | No | Directing: `480p` (default) / `720p` |
+| `resolution` | string | No | Directing and Adventure 2.0 accept `480p` (default) or `720p`. Adventure 2.0 inherits the world setting at entry. An unsupported value such as `1080p` returns `400000` |
 | `layout`                     | string  | No   | Directing: `Stable` / `Fast`                       |
 | `narrative`                  | string  | No   | Directing: `Calm` / `Dramatic` / `Normal`          |
 | `inputImages`                | array   | No   | `[{ url or base64, referenceType }]`           |
@@ -306,7 +321,7 @@ Complete ScriptList schema and constraints:
 
 Parameter errors use the OpenAPI business envelope consistently. Invalid parameters or enums, a `Content-Type` other than `application/json`, malformed JSON, image objects that pass both `url` and `base64`, empty or undecodable base64, image size / pixel / ratio violations, and invalid non-HTTP(S) image URLs all return HTTP `200` with `output.code=400000`; do not expect the legacy HTTP `400` / `415` behavior.
 
-Response data: `encryptedWorldId`, `status`, `firstFrame`.
+Response data includes `encryptedWorldId`, `status`, `firstFrame`, and `model`. The server binds the model when it accepts creation and uses it throughout the asynchronous build. An unsupported model or a mode mismatch returns `400005`. Bailian handles entitlement errors. To use another model, create a world with the original inputs and obtain a ticket for that new world.
 
 ### 2. World List
 
@@ -321,7 +336,7 @@ Query: `page`, `pageSize`, `status`, `mode`.
 
 Response data: `items[]` + `pagination`.
 
-`items[]` fields: `encryptedWorldId`, `name`, `status`, `mode`, `previewUrl`, `createdAt`, `perspective`, `creationModel`, `uploadMode`.
+`items[]` fields: `encryptedWorldId`, `name`, `status`, `mode`, `model`, `previewUrl`, `createdAt`, `perspective`, `creationModel`, `uploadMode`. Each item reports its own creation model. List filters stay the same.
 
 ### 3. Query Build Status
 
@@ -329,7 +344,7 @@ Response data: `items[]` + `pagination`.
 
 Query: `encryptedWorldId` required.
 
-Response data: `encryptedWorldId`, `status`, `firstFrame`, `name` (ready only), `mode` (ready only).
+Response data: `encryptedWorldId`, `status`, `firstFrame`, `model`, `name` (ready only), `mode` (ready only). The creation model stays the same while the build is pending and after it succeeds or fails. Adventure 2.0 also returns nullable `data.width` and `data.height` in pixels once the actual dimensions are available.
 
 ### 4. World Detail
 
@@ -337,7 +352,7 @@ Response data: `encryptedWorldId`, `status`, `firstFrame`, `name` (ready only), 
 
 Query: `encryptedWorldId` required.
 
-Response data includes the complete creation information: `encryptedWorldId`, `name`, `status`, `mode`, `prompt`, `previewUrl`, `createdAt`, `updatedAt`, `creationModel`, `eventStyle`, `perspective`, `uploadMode`, `resolution`, `layout`, `narrative`, `refWorldId`, `firstFrameImage`, `inputImages`, `sceneImage`, `roleImage`, `scenePrompt`, `rolePrompt`, and `scriptList`. For ScriptList worlds, `prompt` is always `null`, while `scriptList` returns the complete structure persisted at creation. Image echoes contain only URL / `referenceType`, never base64.
+Response data includes the complete creation information: `encryptedWorldId`, `name`, `status`, `mode`, `model` (bound at creation), `prompt`, `previewUrl`, `createdAt`, `updatedAt`, `creationModel`, `eventStyle`, `perspective`, `uploadMode`, `resolution`, `layout`, `narrative`, `refWorldId`, `firstFrameImage`, `inputImages`, `sceneImage`, `roleImage`, `scenePrompt`, `rolePrompt`, and `scriptList`. For ScriptList worlds, `prompt` is always `null`, while `scriptList` returns the complete structure persisted at creation. Image echoes contain only URL / `referenceType`, never base64.
 
 ### 5. Delete World
 
@@ -353,7 +368,7 @@ Response data: `encryptedWorldId`, `deleted`.
 
 Issues a one-time credential for a world that is already ready. If the world is not ready, `403002` is returned.
 
-Body: `encryptedWorldId` required. Authentication relies solely on the gateway AK header; `signature` is no longer passed.
+Body: `encryptedWorldId` required. Authentication relies solely on the gateway AK header; `signature` is no longer passed. The entry response provides the session’s `model`.
 
 Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The ticket can be consumed only once; refreshing the temporary API Key does not require a new ticket.
 
@@ -363,9 +378,11 @@ Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The 
 
 Authenticate with the temporary API Key and pass `ticket` in the body; both are required. Invalid or expired tickets return `401010`; already-used tickets return `401011`.
 
-Body: `ticket` is required. `maxExperienceTimeSec` is optional and must be a JSON integer. It applies only to Adventure, accepts `60` / `90` / `120`, and defaults to `60` when omitted; Directing ignores it. An invalid type or tier returns `400000`.
+Enter with the existing `ticket`. The client may set `maxExperienceTimeSec` at entry. Adventure 1.0 defaults to 60 seconds. The server configures its allowed durations, typically 60, 90, and 120 seconds. Adventure 2.0 also defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. A non-integer returns `400003`. An integer outside the range or allowed tiers returns `400004`. Adventure 2.0 rejects out-of-range values such as 59 and 181 before consuming the ticket.
 
-Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. The last field contains the effective value for Adventure and is `null` for Directing.
+Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration. Treat fields omitted by an older service as unknown.
+
+Adventure 2.0 clients select session capabilities from `output.data.model`. Entry uses the world’s bound model, or the current mode default for a legacy record without a binding. Incompatible artifacts yield `409001` and the world retains its original binding. `data.resolution` inherits the world’s creation setting. An invalid stored setting returns `409002`. Actual pixel dimensions in `data.width` and `data.height` can be `null`. For example, a `720p` world entered with 125 seconds returns `resolution="720p"` and `maxExperienceTimeSec=125`.
 
 `rtcConfig` fields: `channelId`, `appId`, `token`, `userId`.
 
@@ -382,6 +399,8 @@ Query:
 - `clientStreamStatusTimeMs`: optional, the client observation timestamp in milliseconds.
 
 Response data: `encryptedTravelId`, `status`, `rtcStatus`, `updateTime`, `userInstructions[]`, `chapters[]`, `characterActions[]`, `environmentActions[]`.
+
+In Adventure 2.0, `output.data.userInstructions[].status` describes one instruction. `UNEXECUTED` covers acceptance, parsing, and waiting for publication. `EXECUTED` means the server confirmed publication and recorded the expected effective turn. Verify the visual result in the player. `DEPRECATED` covers rewind invalidation and replacement or cancellation before publication. Hide `DELETED` records as for rewind. `FAILED` confirms a processing failure. With `UNKNOWN`, the publication outcome or effective position is unconfirmed. Keep the record and poll again to avoid duplicate submissions. `data.status` describes the Travel. Older models retain their existing instruction states. Preserve unfamiliar values.
 
 `chapters[]` fields: `chapterId`, `title`, `brief`, `actRange`, `startTime`, `endTime`, `chapterImage`.
 
@@ -422,9 +441,11 @@ When `failCode=TRAVEL_NO_STREAM_AUTO_END` is passed, the response data has `stat
 
 `POST /openapi/v1/travels/instruct`
 
-Body: `encryptedTravelId` required, `content` required and non-empty.
+A running Directing simple or Acting Travel can submit `encryptedTravelId` and non-empty `content`. Adventure can do so where text instructions are enabled. The optional `clientRequestId` deduplicates billing per Travel and accepts 1–32 letters, digits, underscores, or hyphens. Adventure preset controls continue to send `cmd.interaction` over the RTC DataChannel.
 
-Response data: `encryptedTravelId`, `content`, `accepted`.
+Response data: `encryptedTravelId`, `content`, `accepted`. `accepted=true` acknowledges submission. Show “Instruction submitted” and read subsequent execution results from `userInstructions[].status` on the status endpoint. Verify the visual effect separately.
+
+In Adventure 2.0, duplicate text returns `accepted=true` and keeps the original instruction row when generation has started and is still active within the same Travel and session. The comparison trims leading and trailing whitespace. A queued-only instruction falls outside this window. Send the text again after completion, failure, or expiry. If the processor is unavailable or enqueueing fails, read `output.code` and `output.message` (`500002` or `500003`).
 
 Script worlds with `creationModel=scriptlist` do not support sending instructions; calls return `403006 INSTRUCT_NOT_ALLOWED`. Use `update-script` for a full update instead.
 
@@ -473,7 +494,7 @@ Response data: `encryptedTravelId`, `composeStatus`, `video`.
 
 ```bash
 curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds?page=1&pageSize=10&mode=2" \
-  --header 'Authorization: Bearer ${DASHSCOPE_API_KEY}'
+  --header "Authorization: Bearer ${DASHSCOPE_API_KEY}"
 ```
 
 ```json
@@ -500,7 +521,7 @@ curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directi
 ```bash
 curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds" \
   --header 'Content-Type: application/json' \
-  --header 'Authorization: Bearer ${DASHSCOPE_API_KEY}' \
+  --header "Authorization: Bearer ${DASHSCOPE_API_KEY}" \
   --data '{
     "mode": 2,
     "async": true,
@@ -524,6 +545,18 @@ curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directi
     }
   }
 }
+```
+
+To select an Adventure model explicitly, include the following fields in a complete Adventure creation request. Replace the placeholder with a model enabled for the account.
+
+```json
+{ "mode": 1, "model": "<authorized-adventure-model>" }
+```
+
+The corresponding fields in a successful response show the bound model.
+
+```json
+{ "output": { "data": { "model": "<authorized-adventure-model>" } } }
 ```
 
 ### 8.3 Error Responses
