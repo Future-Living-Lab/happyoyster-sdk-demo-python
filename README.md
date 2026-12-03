@@ -79,7 +79,7 @@ The ticket is valid for 30 minutes and can be consumed only once. Refreshing an 
 
 ## Adventure session duration
 
-The client can set `maxExperienceTimeSec` when entering a world. Adventure 1.0 defaults to 60 seconds. The server configures its allowed durations, typically 60, 90, and 120 seconds. Adventure 2.0 also defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. Read `output.data.model` and `output.data.maxExperienceTimeSec` in the entry response for the model and duration granted to that session.
+The client can set `maxExperienceTimeSec` when entering a world. For Adventure 1.0, the server configures both the default duration (usually 60 seconds) and the allowed durations (usually 60, 90, and 120 seconds). Adventure 2.0 defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. Read `output.data.model` and `output.data.maxExperienceTimeSec` in the entry response for the model and duration granted to that session.
 
 The Android device test covered the 19 Adventure 2.0 controls. A separate Singapore staging API test confirmed a 125-second grant and a normal end. See the [test checklist](docs/en/test-checklist.md) for the shared trial route result and outstanding production and scene checks.
 

@@ -157,8 +157,8 @@ Deployments supporting Adventure 2.0 also return the following business codes in
 
 | Business code | Condition |
 | --- | --- |
-| `400003` | `maxExperienceTimeSec` is not a JSON integer |
-| `400004` | The duration falls outside the model’s range or the older model’s configured tiers |
+| `400003` | Adventure 2.0 duration is not a JSON integer |
+| `400004` | Adventure 2.0 duration falls outside 60–180 seconds, or Adventure 1.0 duration falls outside its configured tiers under the current contract. Earlier contracts can return `400000` for the latter case. |
 | `400005` | The requested model is unsupported or incompatible with `mode`. Bailian separately checks entitlement |
 | `409001` | Entry failed because the world artifacts do not match the bound model |
 | `409002` | Entry failed because the stored world resolution is invalid |
@@ -378,7 +378,7 @@ Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The 
 
 Authenticate with the temporary API Key and pass `ticket` in the body; both are required. Invalid or expired tickets return `401010`; already-used tickets return `401011`.
 
-Enter with the existing `ticket`. The client may set `maxExperienceTimeSec` at entry. Adventure 1.0 defaults to 60 seconds. The server configures its allowed durations, typically 60, 90, and 120 seconds. Adventure 2.0 also defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. A non-integer returns `400003`. An integer outside the range or allowed tiers returns `400004`. Adventure 2.0 rejects out-of-range values such as 59 and 181 before consuming the ticket.
+Enter with the existing `ticket`. The client may set `maxExperienceTimeSec` at entry. For Adventure 1.0, the server configures both the default duration (usually 60 seconds) and the allowed durations (usually 60, 90, and 120 seconds). Adventure 2.0 defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. On Adventure 2.0, a non-integer returns `400003`. An integer outside 60–180, such as 59 or 181, returns `400004` before the ticket is consumed. An Adventure 1.0 duration outside its configured tiers returns `400004` under the current contract. Deployments using the earlier contract can return `400000` for the same request.
 
 Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration. Treat fields omitted by an older service as unknown.
 

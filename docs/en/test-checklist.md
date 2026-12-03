@@ -385,7 +385,7 @@ Key fields to check on success:
 - `output.data.expiresIn`: 1800 seconds (30 minutes); the ticket can be consumed only once.
 - `output.data.encryptedWorldId` must match the `WORLD_ID` used to request the ticket.
 
-The client enters through the SDK using its temporary key and `TRAVEL_TICKET`. For Adventure 1.0, omit the duration and expect 60 seconds, then check the server-configured tiers (typically 60, 90, and 120 seconds). Run the table below on a deployment that supports Adventure 2.0. The public demo routes `mode=1` to its configured production Adventure App ID. Obtain a fresh ticket for each independent successful entry, and end that Travel before the next case. Refreshing the temporary key by itself does not require another ticket.
+The client enters through the SDK using its temporary key and `TRAVEL_TICKET`. For Adventure 1.0, omit the duration and check the server-configured default (usually 60 seconds). Test the configured tiers (usually 60, 90, and 120 seconds) and one value outside them. The current contract rejects that value with `400004`, and older deployments can return `400000`. Run the table below on a deployment that supports Adventure 2.0. The public demo routes `mode=1` to its configured production Adventure App ID. Obtain a fresh ticket for each independent successful entry, and end that Travel before the next case. Refreshing the temporary key by itself does not require another ticket.
 
 | Case | Expected result |
 | --- | --- |

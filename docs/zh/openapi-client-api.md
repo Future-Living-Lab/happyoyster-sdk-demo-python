@@ -157,8 +157,8 @@ World ID / Travel ID 对外为加密串：
 
 | 业务码 | 触发条件 |
 | --- | --- |
-| `400003` | `maxExperienceTimeSec` 不是 JSON 整数 |
-| `400004` | 时长超出模型范围或不在旧模型配置档位中 |
+| `400003` | Adventure 2.0 时长不是 JSON 整数 |
+| `400004` | Adventure 2.0 时长超出 60–180 秒，或当前契约下 Adventure 1.0 时长不在配置档位。后者在旧契约中可能返回 `400000`。 |
 | `400005` | 请求的模型不受支持或与 `mode` 不匹配；模型使用资格由百炼校验 |
 | `409001` | 世界产物与已绑定模型不兼容，进房失败 |
 | `409002` | 世界保存的分辨率无效，进房失败 |
@@ -378,7 +378,7 @@ Body：`encryptedWorldId` 必填。鉴权仅依赖网关 AK Header，不再传 `
 
 使用临时 API Key 鉴权，并在 body 中传 `ticket`，两者缺一不可。ticket 无效或过期返回 `401010`，已使用返回 `401011`。
 
-进房使用已有 `ticket`，可传 `maxExperienceTimeSec` 设置时长。Adventure 1.0 默认 60 秒，可用档位由服务端配置，通常为 60、90、120 秒。Adventure 2.0 也默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。非 JSON 整数返回 `400003`，越界或不符合档位返回 `400004`。2.0 对 59、181 等越界值会在占用 ticket 前拒绝。
+进房使用已有 `ticket`，可传 `maxExperienceTimeSec` 设置时长。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 2.0 默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。Adventure 2.0 的时长若非 JSON 整数，返回 `400003`。59、181 等越界整数返回 `400004`，此时 ticket 尚未消耗。Adventure 1.0 的时长若不在配置档位内，当前契约返回 `400004`，使用旧契约的部署可能返回 `400000`。
 
 响应 data：`encryptedTravelId`、`encryptedWorldId`、`mode`、`model`、`creationModel`、`playUrl`（当前通常为 `null`）、`firstFrame`、`rtcConfig`、`version`、`noStreamAutoEndTimeoutSec`、`maxExperienceTimeSec`。`model` 是服务端为本局 Travel 确定的模型。`maxExperienceTimeSec` 是本局获准的 Adventure 总秒数，Directing 和 Acting 无此时长。兼容缺少这些字段的响应时，将缺省值视为未知。
 

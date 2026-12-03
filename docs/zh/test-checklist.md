@@ -385,7 +385,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
 - `output.data.expiresIn`：1800 秒（30 分钟）；ticket 只能消费一次。
 - `output.data.encryptedWorldId` 应与取票时的 `WORLD_ID` 一致。
 
-客户端用临时 Key 和 `TRAVEL_TICKET` 直接调用 SDK 入场接口。Adventure 1.0 先验证省略时长时默认 60 秒，再按服务端配置验证可用档位（通常为 60、90、120 秒）。下表适用于支持 Adventure 2.0 的目标环境。公开 Demo 的 `mode=1` 路由始终使用其配置的正式 Adventure App ID。每次独立成功入场前取新票，结束该局后再测试下一组。临时 Key 刷新本身无需换票。
+客户端用临时 Key 和 `TRAVEL_TICKET` 直接调用 SDK 入场接口。Adventure 1.0 先省略时长，核对服务端配置的默认值（通常为 60 秒），再验证配置的可用档位（通常为 60、90、120 秒）及一个档位外的值。档位外的值在当前契约中返回 `400004`，旧契约部署可能返回 `400000`。下表适用于支持 Adventure 2.0 的目标环境。公开 Demo 的 `mode=1` 路由始终使用其配置的正式 Adventure App ID。每次独立成功入场前取新票，结束该局后再测试下一组。临时 Key 刷新本身无需换票。
 
 | 测试 | 预期结果 |
 | --- | --- |

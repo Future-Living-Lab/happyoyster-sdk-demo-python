@@ -79,7 +79,7 @@ ticket 有效期为 30 分钟且只能消费一次。临时 API Key 过期刷新
 
 ## Adventure 体验时长
 
-客户端可在入场时传入 `maxExperienceTimeSec`。Adventure 1.0 默认 60 秒，可用档位由服务端配置，通常为 60、90、120 秒。Adventure 2.0 也默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。从入场响应的 `output.data.model` 和 `output.data.maxExperienceTimeSec` 读取本局实际模型与获准时长。
+客户端可在入场时传入 `maxExperienceTimeSec`。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 2.0 默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。从入场响应的 `output.data.model` 和 `output.data.maxExperienceTimeSec` 读取本局实际模型与获准时长。
 
 Android 真机测试覆盖了 Adventure 2.0 的 19 个按键。独立的新加坡预发接口测试确认获准 125 秒，并正常结束会话。共享试用入口的真机结果、正式账号和实景效果的待验项见[测试清单](test-checklist.md)。
 
