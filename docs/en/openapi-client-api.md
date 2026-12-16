@@ -26,7 +26,7 @@ The SDK only calls the public business address of the Bailian app gateway. After
 
 | Item                 | Value                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------- |
-| App ID | Adventure uses `happyoyster-1.0-adventure` or `happyoyster-1.5-adventure`, Directing uses `happyoyster-1.0-directing` and Acting uses `happyoyster-1.0-acting` |
+| App ID | Adventure uses `happyoyster-1.5-adventure`, Directing uses `happyoyster-1.0-directing` and Acting uses `happyoyster-1.0-acting` |
 | API Host        | `${BAILIAN_API_HOST}`, the Bailian API Host (bare host, without scheme or path) |
 | Full URL example     | `https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds` |
 | Authentication             | `Authorization: Bearer ${API_KEY}`; use a temporary Key for supported SDK runtime endpoints and the main Key for management / server-only endpoints |
@@ -158,7 +158,7 @@ Deployments supporting Adventure 1.5 also return the following business codes in
 | Business code | Condition |
 | --- | --- |
 | `400003` | Adventure 1.5 requires a JSON integer for `maxExperienceTimeSec` |
-| `400004` | Adventure 1.5 duration outside 60–600 seconds or unsupported Adventure 1.0 duration. Older services may return `400000` for a 1.0 tier mismatch |
+| `400004` | Adventure 1.5 duration outside 60–600 seconds |
 | `400005` | An unversioned endpoint received an unknown or incompatible model. The dedicated 1.5 endpoint returns `400000` for a mismatch |
 | `409001` | Entry failed because the world artifacts do not match the bound model |
 | `409002` | Entry failed because the stored world resolution is invalid |
@@ -263,7 +263,7 @@ All "response data fields" below are located inside `output.data`.
 
 ### 1. Create World
 
-Adventure 1.0 and 1.5 isolate their resources. World and Travel lists contain only records for the selected version. Access across versions returns `403001` for a world or `404000` for a Travel. Create a new world from the original inputs when switching models.
+Use `happyoyster-1.5-adventure` throughout Adventure creation, listing, details, ticket exchange, the client SDK and Travel history.
 
 `POST /openapi/v1/worlds`, main Key required.
 
@@ -380,11 +380,11 @@ Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The 
 
 Authenticate with the temporary API Key and pass `ticket` in the body; both are required. Invalid or expired tickets return `401010`; already-used tickets return `401011`.
 
-Enter with a `ticket`. Adventure 1.5 accepts any JSON integer `maxExperienceTimeSec` from 60 through 600 seconds and defaults to 60. Non-integers return `400003`. Out-of-range integers such as 59 or 601 return `400004`. Correct the request and retry with the same valid ticket. Adventure 1.0 supports 60, 90 and 120 seconds and defaults to 60.
+Enter with a `ticket`. Adventure 1.5 accepts any JSON integer `maxExperienceTimeSec` from 60 through 600 seconds and defaults to 60. Non-integers return `400003`. Out-of-range integers such as 59 or 601 return `400004`. Correct the request and retry with the same valid ticket.
 
 Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration. Treat fields omitted by an older service as unknown.
 
-Adventure 1.5 entry returns `version="wanderV3"`. Pause, resume, rewind and script updates are unavailable. Adventure 1.5 clients select session capabilities from `output.data.model`. Entry uses the world’s bound model, or the current mode default for a legacy record without a binding. Incompatible artifacts yield `409001` and the world retains its original binding. `data.resolution` inherits the world’s creation setting. An invalid stored setting returns `409002`. Actual pixel dimensions in `data.width` and `data.height` can be `null`. For example, a `720p` world entered with 125 seconds returns `resolution="720p"` and `maxExperienceTimeSec=125`.
+Adventure 1.5 entry returns `version="wanderV3"`. Pause, resume, rewind and script updates are unavailable. Adventure 1.5 clients select session capabilities from `output.data.model`. Entry uses the world’s bound model. Incompatible artifacts yield `409001` and the world retains its original binding. `data.resolution` inherits the world’s creation setting. An invalid stored setting returns `409002`. Actual pixel dimensions in `data.width` and `data.height` can be `null`. For example, a `720p` world entered with 125 seconds returns `resolution="720p"` and `maxExperienceTimeSec=125`.
 
 `rtcConfig` fields: `channelId`, `appId`, `token`, `userId`.
 
@@ -443,7 +443,7 @@ When `failCode=TRAVEL_NO_STREAM_AUTO_END` is passed, the response data has `stat
 
 `POST /openapi/v1/travels/instruct`
 
-Running Directing simple, Acting and Adventure 1.5 sessions can submit `encryptedTravelId` and non-empty `content`. The optional idempotency key `clientRequestId` accepts 1–32 letters, digits, underscores or hyphens. Adventure 1.0 supports only RTC controls.
+Running Directing simple, Acting and Adventure 1.5 sessions can submit `encryptedTravelId` and non-empty `content`. The optional idempotency key `clientRequestId` accepts 1–32 letters, digits, underscores or hyphens.
 
 Response data: `encryptedTravelId`, `content`, `accepted`. `accepted=true` acknowledges submission. Show “Instruction submitted” and read subsequent execution results from `userInstructions[].status` on the status endpoint. Verify the visual effect separately.
 

@@ -6,10 +6,6 @@ from .header_utils import copy_forwardable_headers
 FALLBACK_USER_AGENT = "happyoyster-sdk-demo-python"
 
 
-def _build_openapi_path(path):
-    return f"/{path.lstrip('/')}"
-
-
 def _build_headers(proxy_request, config):
     headers = copy_forwardable_headers(proxy_request.headers)
 
@@ -27,8 +23,8 @@ def _build_headers(proxy_request, config):
 
 def call_bailian_app(proxy_request, *, config, fetch_impl=None):
     return fetch_upstream(
-        origin=config.bailian_gateway_base_urls_by_model[proxy_request.model],
-        path=_build_openapi_path(proxy_request.path),
+        origin=config.bailian_api_origin,
+        path=f"/api/v2/apps/{proxy_request.model}{proxy_request.path}",
         search=proxy_request.search,
         method=proxy_request.method,
         headers=_build_headers(proxy_request, config),

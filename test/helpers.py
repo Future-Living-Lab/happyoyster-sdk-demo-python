@@ -64,11 +64,11 @@ class RecordingFetch:
         return self.calls[-1]
 
 
-def start_test_server(fetch_impl):
+def start_test_server(fetch_impl, logger=None):
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0),
         create_request_handler(
-            config=test_config(), fetch_impl=fetch_impl, logger=SilentLogger()
+            config=test_config(), fetch_impl=fetch_impl, logger=logger or SilentLogger()
         ),
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)

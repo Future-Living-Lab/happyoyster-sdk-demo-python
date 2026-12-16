@@ -17,7 +17,7 @@ export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
 
-从百炼控制台 API Key 页获取 `BAILIAN_API_HOST`。Demo 按模式和模型选择 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。Adventure 1.5 使用 `happyoyster-1.5-adventure`。
+从百炼控制台 API Key 页获取 `BAILIAN_API_HOST`。Demo 按模式选择 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。Adventure 1.5 使用 `happyoyster-1.5-adventure`。
 
 API Host 必须与同一账号、同一地域的 API Key 配套使用，否则网关可能返回 `AccessDenied` 或 `401`；各地域 API Key 相互独立，不能跨地域使用。
 
@@ -186,7 +186,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-将创建响应中的 `encryptedWorldId` 保存为 `WORLD_ID`。后续请求保持 `WORLD_MODE`、`WORLD_MODEL` 与该世界一致。Adventure 1.5 使用 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`，世界和体验列表也可用查询参数 `model`。均省略时 `mode=1` 默认选择 1.0。
+将创建响应中的 `encryptedWorldId` 保存为 `WORLD_ID`，后续请求保持 `WORLD_MODE`、`WORLD_MODEL` 与该世界一致。后续操作只需模式头，两个列表可附带查询参数 `model`。
 
 Adventure 1.5 first_frame 示例：
 
@@ -197,7 +197,6 @@ WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": 1,
@@ -222,7 +221,6 @@ WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d "{
     \"mode\": 1,
@@ -259,7 +257,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 主要入参：
 
 - 创建时填写 `mode`（`1=adventure`、`2=directing`、`3=acting`），已提供模式头或显式指定 Adventure 1.5 时可省略。
-- 核对 `output.data.model` 与所选模型一致。省略 1.5 请求体的 `model` 但保留模型头时仍应绑定 1.5。对照组只传 `mode=1`，移除模型头和请求体 `model`、`resolution`，应选择 1.0。未知模型、跨模式或请求头与请求体冲突均应在本地返回 `PARAM_INVALID`。
+- 漫游分别传入和省略请求体 `model`，确认 `mode=1` 始终绑定 `happyoyster-1.5-adventure`。未知模型、跨模式或请求头与请求体冲突应在本地返回 `PARAM_INVALID`。
 - `async`：可选，默认 `true`；`false` 会同步等待，最长可能到 120 秒。
 - `prompt`：Adventure / Acting 的 first_frame 和 Directing simple 必填；ScriptList 使用 `scriptList.synopsis`。
 - `eventStyle`：可选，`normal` / `dramatic`。
@@ -277,7 +275,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 - `output.data.encryptedWorldId`：保存为 `WORLD_ID`。
 - `output.data.status`：通常为 `generating`，也可能直接为 `ready`。
 - `output.data.firstFrame`：首帧信息。
-- `output.data.model` 应与本次显式选择或服务端默认值一致，保存它以核对后续世界查询。
+- `output.data.model` 应与当前模式一致，保存它以核对后续世界查询。
 
 下一步：用 `WORLD_ID` 轮询构建状态。
 
@@ -295,7 +293,6 @@ GET /server-api/worlds/build-status
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -328,7 +325,6 @@ GET /server-api/worlds/detail
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -379,7 +375,6 @@ POST /server-api/travel-credential
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
@@ -395,20 +390,18 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
 - `output.data.expiresIn`：1800 秒（30 分钟）；ticket 只能消费一次。
 - `output.data.encryptedWorldId` 应与取票时的 `WORLD_ID` 一致。
 
-使用临时 Key、`TRAVEL_TICKET` 和 `happyoyster-1.5-adventure` 初始化客户端并进房，核对 `version="wanderV3"`。以下用例需账号已开通 1.5。每次成功进房后先结束体验，再取新票测试下一组。仅刷新临时 Key 无需换票。另用 1.0 世界核对 60、90、120 秒档位。
+使用临时 Key、`TRAVEL_TICKET` 和 `happyoyster-1.5-adventure` 初始化客户端并进房，核对 `version="wanderV3"`。以下用例需账号已开通 1.5。每次成功进房后先结束体验，再取新票测试下一组。仅刷新临时 Key 无需换票。
 
 | 测试 | 预期结果 |
 | --- | --- |
 | 创建时省略 `resolution` 或传 `720p`，进房不传分辨率 | `output.data.resolution` 分别为 `480p`、`720p`。本局 `output.data.model` 与绑定模型一致；`width`、`height` 有实际值时核对像素，未知时允许为空 |
 | 省略 `maxExperienceTimeSec`，或分别传整数 `60`、`125`、`600` | 返回的 `output.data.maxExperienceTimeSec` 分别为 `60`、`60`、`125`、`600` |
 | 传字符串 `"125"` 或小数 `60.5`；再测整数 `59`、`601` | 类型错误为 `400003`，越界为 `400004`。越界请求未占用票，可用同一张票改传 `125` 验证成功入场。 |
-| 尝试不支持的 `1080p`，或使用已有异常数据的世界 | 创建时非法分辨率返回 `400000`；进房时产物与绑定模型不兼容返回 `409001`，世界存储档位无效返回 `409002`。改用其他模型需新建世界再取票 |
+| 尝试不支持的 `1080p`，或使用已有异常数据的世界 | 创建时非法分辨率返回 `400000`；进房时产物与绑定模型不兼容返回 `409001`，世界存储档位无效返回 `409002` |
 | 在同一局内排队、处理或冷却期间重复提交相同文本，第二次增加首尾空白 | 重复请求仍可返回 `accepted=true`，`userInstructions[]` 只保留原记录。核对指令状态，`UNKNOWN` 时继续查询 |
 | 文本处理器不可用，或入队失败的测试环境 | 分别读到 `output.code=500002` 或 `500003`，提交没有成功受理 |
 
 入场、文本提交和查询均为客户端接口，详见[客户端 OpenAPI 文档](./openapi-client-api.md)。
-
-分别用 1.0 和 1.5 路由查询对方版本的测试世界和体验。跨版本查世界应返回 `403001`，查体验应返回 `404000`。
 
 ### 5.1 可选：ScriptList 全量更新（服务端侧）
 
@@ -465,10 +458,8 @@ GET /server-api/worlds
 示例：
 
 ```bash
-curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
-curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
+curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL"
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
 ```
 
 入参 Query：
@@ -492,8 +483,8 @@ curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=read
 - `name`
 - `status`
 - `mode`
-- 分别查询 1.0、1.5 世界列表，核对分页及每条 `items[].model`。列表只应包含所选版本的世界。
-- 分别查询世界和体验列表，校验 `model` 与模型头相同、只传查询参数、两者冲突、重复传入不同模型四种情况，保持模式不变。后两种应在本地返回 `PARAM_INVALID`。用 `curl -i` 查看响应头，1.5 代理响应（含创建与换票）须回显 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`，1.0 和本地校验失败时应无此头。
+- 查询漫游世界列表，核对分页和每条 `items[].model`，应为 `happyoyster-1.5-adventure`。
+- 两个列表分别省略或传入正确的 `model`，检查结果一致。再传入不匹配或重复且冲突的值，应在本地返回 `PARAM_INVALID`。用 `curl -i` 读取响应头，漫游代理响应（含创建与换票）须回显 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`。其他模式和本地校验错误无此头。
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -513,10 +504,8 @@ GET /server-api/travels
 
 ```bash
 curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&model=$WORLD_MODEL" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -558,7 +547,6 @@ GET /server-api/travels/artifacts
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/travels/artifacts?encryptedTravelId=$TRAVEL_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -597,7 +585,6 @@ POST /server-api/worlds/delete
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds/delete' \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"

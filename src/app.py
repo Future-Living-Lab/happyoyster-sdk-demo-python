@@ -32,19 +32,21 @@ def create_request_handler(*, config, fetch_impl=None, logger=None):
             try:
                 route_request(self, config=config, fetch_impl=fetch_impl)
             except Exception as error:  # noqa: BLE001 - centralized error boundary
-                log.error("request failed: %r", error)
+                code, message, data = _to_error_payload(error)
+                log.error("request failed: %s", code)
+                if self._status_code is not None:
+                    self.close_connection = True
+                    return
                 try:
-                    code, message, data = _to_error_payload(error)
                     send_gateway_error(self, code, message, data)
                 except Exception:
-                    # The response has already been partially written, so close the connection instead of sending an unstable error envelope.
                     self.close_connection = True
             finally:
                 latency_ms = round((time.monotonic() - started_at) * 1000)
                 log.info(
                     "%s %s %s %sms",
                     self.command,
-                    self.path,
+                    self.path.partition("?")[0],
                     self._status_code if self._status_code is not None else "-",
                     latency_ms,
                 )

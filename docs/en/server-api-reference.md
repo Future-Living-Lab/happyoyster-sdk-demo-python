@@ -29,13 +29,11 @@ python3 server.py
 
 Set `BAILIAN_API_HOST` to the API Host shown in the Bailian console. The gateway address is `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`.
 
-Mode 1 supports `happyoyster-1.0-adventure` (default) and `happyoyster-1.5-adventure`. Mode 2 uses `happyoyster-1.0-directing` and mode 3 uses `happyoyster-1.0-acting`.
+`mode` determines the upstream app. Mode `1` uses Adventure `happyoyster-1.5-adventure`, `2` uses Directing `happyoyster-1.0-directing` and `3` uses Acting `happyoyster-1.0-acting`.
 
-Supply `mode` in the world creation body or world list query. Other proxy requests require `X-Happy-Oyster-Mode: 1|2|3`. For Adventure 1.5, send both `X-Happy-Oyster-Mode: 1` and `X-Happy-Oyster-Model: happyoyster-1.5-adventure` on each request, including lists, build status, details, ticket exchange, deletion, history and artifacts. The demo strips both routing headers before forwarding. Temporary key issuance requires neither header.
+All proxy requests accept `X-Happy-Oyster-Mode: 1|2|3`. You can also provide `mode` in the `POST /server-api/worlds` body or the `GET /server-api/worlds` query. Other proxy requests, including `GET /server-api/travels`, require the mode header. Temporary key issuance requires no mode.
 
-`POST /server-api/worlds` also accepts `model` in the body for routing. The demo infers `mode=1` for `happyoyster-1.5-adventure` when omitted. Values from different sources must agree. Unknown models, incompatible modes and conflicts return `PARAM_INVALID` locally. Versions 1.0 and 1.5 isolate their worlds and sessions. Create a new world when switching models and configure the client SDK with the same model name.
-
-`GET /server-api/worlds` and `GET /server-api/travels` also accept the `model` query parameter to select a model. All occurrences of `model` and the model header must agree. World lists still require `mode` or the mode header. Travel lists still require the mode header.
+For Adventure, include `"model":"happyoyster-1.5-adventure"` in the creation body. Only this creation route can infer `mode=1` from the Adventure model. World and Travel lists accept an optional `model` filter. The `X-Happy-Oyster-Model` request header is optional. The demo checks all supplied model values against the mode and removes both routing headers before forwarding. A missing required mode, unknown model or conflicting values return `PARAM_INVALID` locally.
 
 The demo adds `X-Happy-Oyster-Model: happyoyster-1.5-adventure` to responses proxied through Adventure 1.5. It derives this header from the validated route and ignores any upstream header with the same name. Check `output.code` for the business result. Other models and local validation errors omit the header. When requesting 1.5, stop if a record lacks `model` and the response header does not confirm 1.5.
 
@@ -126,9 +124,9 @@ The ticket is valid for 30 minutes and is consumed once by `enter-travel`. Refre
 
 `async=false` holds the HTTP request for a long time and is not recommended as the main server-side path.
 
-The server manages worlds, ticket exchange, Travel history and artifacts, and full ScriptList updates. The client SDK calls `POST /openapi/v1/travels/enter-travel` with the temporary key and ticket. The optional `maxExperienceTimeSec` sets the requested duration. For Adventure 1.0, the server configures both the default duration (usually 60 seconds) and the allowed durations (usually 60, 90, and 120 seconds). Adventure 1.5 defaults to 60 seconds and accepts any JSON integer from 60 through 600 seconds, including 125. Use the OpenAPI entry response’s `output.data.model` for this session’s capabilities and read the granted `maxExperienceTimeSec`, inherited `resolution`, and nullable pixel `width` and `height`. Treat unavailable fields in older responses as unknown. The client should then read `output.data.noStreamAutoEndTimeoutSec`, poll `/openapi/v1/travels/status`, and report `clientStreamStatus` / `clientStreamStatusTimeMs` as needed. If the streaming state (e.g. `rtcStatus=PUSHING`) is still not observed after the timeout, call `POST /openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
+The server handles worlds, ticket exchange, Travel history, artifacts and full ScriptList updates. The client SDK uses the temporary key and a single-use ticket for entry. Adventure 1.5 accepts an integer `maxExperienceTimeSec` from 60 through 600 seconds and defaults to 60. Check `output.data.model`, the granted `maxExperienceTimeSec` and inherited `resolution`. Actual pixel dimensions `width` and `height` may be null.
 
-Adventure 1.5 supports `POST /openapi/v1/travels/instruct` during playback. Adventure 1.0 uses only RTC controls. `accepted=true` acknowledges submission. Check `data.userInstructions[].status` in `GET /openapi/v1/travels/status` for individual results.
+Adventure 1.5 supports `POST /openapi/v1/travels/instruct` during playback. `accepted=true` acknowledges submission. Check `data.userInstructions[].status` in `GET /openapi/v1/travels/status` for individual results.
 
 See the [client OpenAPI reference](./openapi-client-api.md) for model mismatches, duration validation, duplicate text submissions, and publication states.
 
@@ -189,8 +187,8 @@ Request Body:
 
 | Field             | Type    | Required    | Description                                                        |
 | ----------------- | ------- | ----------- | ------------------------------------------------------------------ |
-| `mode` | integer | Conditional | `1=adventure`, `2=directing`, `3=acting`. Optional with the mode header or an explicit Adventure 1.5 model |
-| `model` | string | No | Use a model that matches the mode and routing header. For Adventure 1.5, specify `happyoyster-1.5-adventure` |
+| `mode` | integer | Conditional | `1=adventure`, `2=directing`, `3=acting`. Optional with a mode header or the explicit Adventure model |
+| `model` | string | No | Use the model for the given mode. For Adventure 1.5, specify `happyoyster-1.5-adventure` |
 | `async`           | boolean | No          | Defaults to `true`; `false` waits synchronously and is easily interrupted by gateway timeouts |
 | `creationModel` | string | No | Defaults to `simple`. Adventure 1.5 supports only `simple`. Only Directing accepts `scriptlist`. |
 | `prompt`          | string  | Conditional | Required for Adventure / Acting first_frame and Directing simple; forbidden for ScriptList |
@@ -225,7 +223,7 @@ Response `output.data`:
 | `encryptedWorldId` | string      | Encrypted world ID, used for subsequent queries and credential exchange |
 | `status`           | string      | `generating` / `ready` / `failed`                              |
 | `firstFrame`       | string/null | First-frame image URL                                          |
-| `model` | string | Model bound when creation was accepted. Your account needs access to this model. Create a new world and obtain a new ticket when switching models |
+| `model` | string | Model bound when creation was accepted. Your account needs access to this model. |
 
 ### 3. Query Build Status
 
@@ -273,7 +271,7 @@ Response `output.data`:
 | `mode`             | integer     | `1=adventure`, `2=directing`, `3=acting`                              |
 | `model` | string | Model bound when this world was created |
 | `prompt`           | string/null | Theme description used at creation time            |
-| `creationModel` | string | No | Defaults to `simple`. Adventure 1.5 supports only `simple`. Only Directing accepts `scriptlist`. |
+| `creationModel` | string | Adventure uses `simple`. Directing may also return `scriptlist` |
 | `previewUrl`       | string/null | World preview URL                                  |
 | `eventStyle`       | string/null | `normal` / `dramatic`                              |
 | `perspective`      | string/null | `first_person` / `third_person`                    |
@@ -328,9 +326,9 @@ Request Query:
 | `pageSize` | integer | No       | Defaults to `20`, maximum `100`      |
 | `status`   | string  | No       | `ready` / `failed` / `generating`    |
 | `mode`     | integer | Conditional | Selects the app; required without `X-Happy-Oyster-Mode`. `1=adventure`, `2=directing`, `3=acting` |
-| `model` | string | No | Select and filter by model. Must match `X-Happy-Oyster-Model` when provided |
+| `model` | string | No | Filter by the model for this mode. Use `happyoyster-1.5-adventure` for Adventure |
 
-Each call queries one model. To combine results, query Adventure 1.0, Adventure 1.5, Directing and Acting separately.
+Each call queries one mode. Query Adventure, Directing and Acting separately to combine results.
 
 Response `output.data`:
 
@@ -349,7 +347,7 @@ Response `output.data`:
 | `mode`             | integer     | `1=adventure`, `2=directing`, `3=acting`  |
 | `model` | string | Creation model of the world in this item |
 | `perspective`      | string/null | `first_person` / `third_person` |
-| `creationModel` | string | No | Defaults to `simple`. Adventure 1.5 supports only `simple`. Only Directing accepts `scriptlist`. |
+| `creationModel` | string | Adventure uses `simple`. Directing may also return `scriptlist` |
 | `uploadMode`       | string/null | `first_frame` (legacy records may contain `scenario_role`) |
 | `aspectRatio` | string/null | Acting: `9:16` / `16:9` |
 | `createdAt`        | string      | Creation time          |
@@ -374,7 +372,7 @@ Request Query:
 | Field              | Type    | Required | Description                                             |
 | ------------------ | ------- | -------- | ------------------------------------------------------- |
 | `page`             | integer | No       | Current page                                            |
-| `model` | string | No | Select and filter by model. Must match `X-Happy-Oyster-Model` when provided |
+| `model` | string | No | Filter by the model for this mode. Use `happyoyster-1.5-adventure` for Adventure |
 | `pageSize`         | integer | No       | Items per page                                          |
 | `status`           | string  | No       | `init` / `pending` / `running` / `completed` / `failed` |
 | `encryptedWorldId` | string  | No       | Filter by world                                         |

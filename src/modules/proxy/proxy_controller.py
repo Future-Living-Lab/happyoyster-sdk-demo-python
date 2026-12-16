@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Mapping, Optional
 from urllib.parse import parse_qs
 
-from ...config import ADVENTURE_15, MODELS_BY_MODE
+from ...config import MODEL_BY_MODE
 from ...lib.gateway_error import GatewayError
 from ...lib.http_utils import TEXT_CONTENT_TYPE, send_body
 from ...lib.request_body import read_request_body
@@ -23,13 +23,11 @@ class ProxyRequest:
 
 
 def _normalize_mode(value):
-    try:
-        mode = float(value) if not isinstance(value, bool) else None
-    except (TypeError, ValueError):
-        mode = None
-    if mode not in (1, 2, 3):
+    if isinstance(value, str) and len(value) == 1 and value.isascii() and value.isdigit():
+        value = int(value)
+    if type(value) not in (int, float) or value not in MODEL_BY_MODE:
         raise GatewayError("PARAM_INVALID", "Request mode must be 1, 2, or 3")
-    return int(mode)
+    return int(value)
 
 
 def _creation_fields(body):
@@ -42,25 +40,23 @@ def _creation_fields(body):
 
 def _resolve_model(handler, url, upstream_path, body):
     is_worlds = upstream_path == "/openapi/v1/worlds"
-    is_create = is_worlds and handler.command == "POST"
-    creation = _creation_fields(body) if is_create and body else {}
     candidates = handler.headers.get_all("X-Happy-Oyster-Mode") or []
-    headers = handler.headers.get_all("X-Happy-Oyster-Model")
-    models = [", ".join(headers)] if headers else []
-    if "mode" in creation:
-        candidates.append(creation["mode"])
-    if "model" in creation:
-        models.append(creation["model"])
+    models = handler.headers.get_all("X-Happy-Oyster-Model") or []
+    is_create = is_worlds and handler.command == "POST"
+    if is_create and body:
+        creation = _creation_fields(body)
+        if "mode" in creation:
+            candidates.append(creation["mode"])
+        if "model" in creation:
+            models.append(creation["model"])
     if handler.command == "GET" and (is_worlds or upstream_path == "/openapi/v1/travels"):
         query = parse_qs(url.query, keep_blank_values=True)
         if is_worlds:
             candidates.extend(query.get("mode", []))
         models.extend(query.get("model", []))
 
-    if any(value != models[0] for value in models):
-        raise GatewayError("PARAM_INVALID", "Request model values must match")
     modes = [_normalize_mode(value) for value in candidates]
-    if is_create and not modes and models and models[0] == ADVENTURE_15:
+    if not modes and is_create and models and models[0] == MODEL_BY_MODE[1]:
         modes.append(1)
     if not modes:
         raise GatewayError(
@@ -69,9 +65,8 @@ def _resolve_model(handler, url, upstream_path, body):
         )
     if any(mode != modes[0] for mode in modes):
         raise GatewayError("PARAM_INVALID", "Request mode values must match")
-    allowed = MODELS_BY_MODE[modes[0]]
-    model = models[0] if models else allowed[0]
-    if model not in allowed:
+    model = MODEL_BY_MODE[modes[0]]
+    if any(value != model for value in models):
         raise GatewayError("PARAM_INVALID", "Unsupported model for the requested mode")
     return model
 
@@ -89,7 +84,7 @@ def handle_proxy(handler, *, config, fetch_impl, url, upstream_path):
 
     upstream = call_bailian_app(proxy_request, config=config, fetch_impl=fetch_impl)
     headers = {}
-    if proxy_request.model == ADVENTURE_15:
+    if proxy_request.model == MODEL_BY_MODE[1]:
         headers["X-Happy-Oyster-Model"] = proxy_request.model
     send_body(
         handler,

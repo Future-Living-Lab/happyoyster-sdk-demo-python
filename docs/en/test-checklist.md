@@ -17,7 +17,7 @@ export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
 
-Use the API Host from the Bailian console. The demo selects `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` by mode and model. Adventure 1.5 uses `happyoyster-1.5-adventure`.
+Use the API Host from the Bailian console. The demo selects `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` by mode. Adventure 1.5 uses `happyoyster-1.5-adventure`.
 
 The API Host must be used with an API Key from the same account and region; otherwise the gateway may return `AccessDenied` or `401`. API Keys are region-specific and cannot be used across regions.
 
@@ -186,7 +186,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Save the returned `encryptedWorldId` as `WORLD_ID`. Keep `WORLD_MODE` and `WORLD_MODEL` aligned with that world. Use `X-Happy-Oyster-Model: happyoyster-1.5-adventure` for 1.5. Both lists also accept the `model` query filter. Mode 1 selects 1.0 if neither is provided.
+Save the returned `encryptedWorldId` as `WORLD_ID`. Keep `WORLD_MODE` and `WORLD_MODEL` aligned with the world. Use the mode header for follow-up requests. Both lists accept an optional `model` filter.
 
 Adventure 1.5 first_frame example:
 
@@ -197,7 +197,6 @@ WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": 1,
@@ -222,7 +221,6 @@ WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d "{
     \"mode\": 1,
@@ -259,7 +257,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 Main request parameters:
 
 - Supply `mode` on creation (`1=adventure`, `2=directing`, `3=acting`). It is optional with a mode header or an explicit Adventure 1.5 model.
-- Check that `output.data.model` matches the selection. Omitting body `model` while keeping the 1.5 model header should still bind 1.5. For 1.0, keep `mode=1` but omit the model header and body fields `model` and `resolution`. Unknown models, incompatible modes and header/body conflicts should return `PARAM_INVALID` locally.
+- Create Adventure worlds with and without body `model`. Confirm that `mode=1` always binds `happyoyster-1.5-adventure`. Unknown models, incompatible modes and a conflicting header and body must return `PARAM_INVALID` locally.
 - `async`: optional, defaults to `true`; `false` waits synchronously, which can take up to 120 seconds.
 - `prompt`: required for Adventure / Acting first_frame and Directing simple; ScriptList uses `scriptList.synopsis` instead.
 - `eventStyle`: optional, `normal` / `dramatic`.
@@ -277,7 +275,7 @@ Key fields to check on success:
 - `output.data.encryptedWorldId`: save as `WORLD_ID`.
 - `output.data.status`: usually `generating`, but may also be `ready` directly.
 - `output.data.firstFrame`: first-frame information.
-- Check that `output.data.model` matches the explicit selection or server default. Record it for subsequent world queries.
+- Check that `output.data.model` matches the current mode. Record it for subsequent world queries.
 
 Next step: poll the build status with `WORLD_ID`.
 
@@ -295,7 +293,6 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -328,7 +325,6 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -379,7 +375,6 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
@@ -395,20 +390,18 @@ Key fields to check on success:
 - `output.data.expiresIn`: 1800 seconds (30 minutes); the ticket can be consumed only once.
 - `output.data.encryptedWorldId` must match the `WORLD_ID` used to request the ticket.
 
-Use the temporary key, `TRAVEL_TICKET` and `happyoyster-1.5-adventure` for client entry and check `version="wanderV3"`. These cases require 1.5 access. End each successful Travel and obtain a new ticket before the next case. Refreshing the temporary key alone does not require a new ticket. Test the 60, 90 and 120 second tiers separately on a 1.0 world.
+Use the temporary key, `TRAVEL_TICKET` and `happyoyster-1.5-adventure` for client entry and check `version="wanderV3"`. These cases require 1.5 access. End each successful Travel and obtain a new ticket before the next case. Refreshing the temporary key alone does not require a new ticket.
 
 | Case | Expected result |
 | --- | --- |
 | Omit `resolution` or request `720p` at world creation, then enter without a resolution parameter | `output.data.resolution` is `480p` or `720p` respectively, and `output.data.model` identifies the bound model. Check actual `width` and `height` when available and accept null dimensions |
 | Omit `maxExperienceTimeSec`, or pass the integers `60`, `125`, and `600` in separate entries | `output.data.maxExperienceTimeSec` is `60`, `60`, `125`, and `600` respectively |
 | Send the string `"125"` or the fraction `60.5`, then test integers `59` and `601` | Invalid types return `400003`; out-of-range integers return `400004`. An out-of-range request leaves the ticket unused. Retry that ticket with `125` and verify successful entry. |
-| Try `1080p`, or use a test world with incompatible stored data | Invalid resolution at creation returns `400000`. At entry, incompatible artifacts return `409001` and an invalid stored tier returns `409002`. To switch models, create a new world and exchange its ID for a ticket |
+| Try `1080p`, or use a test world with incompatible stored data | Invalid resolution at creation returns `400000`. At entry, incompatible artifacts return `409001` and an invalid stored tier returns `409002`. |
 | Resubmit the same text with surrounding whitespace during queuing, processing or cooldown in one session | Both requests can return `accepted=true` with a single record in `userInstructions[]`. Check the instruction status and keep polling on `UNKNOWN` |
 | Test fixtures with an unavailable text processor or an enqueue failure | Submission fails with `output.code=500002` or `500003` respectively |
 
 See the [client OpenAPI reference](./openapi-client-api.md) for the entry, text submission, and polling endpoints.
-
-Query test resources across the 1.0 and 1.5 routes. Expect `403001` for a world and `404000` for a Travel.
 
 ### 5.1 Optional: Full ScriptList Update (Server-Side)
 
@@ -465,10 +458,8 @@ GET /server-api/worlds
 Example:
 
 ```bash
-curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
-curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
+curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL"
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
 ```
 
 Query parameters:
@@ -492,8 +483,8 @@ Main fields in `items[]`:
 - `name`
 - `status`
 - `mode`
-- Query world lists separately for 1.0 and 1.5. Check pagination and verify that each `items[].model` matches the selected version.
-- For both lists, keep the mode fixed and test a matching model header and query, query only, a conflicting header, and repeated query parameters with different models. The last two must return `PARAM_INVALID` locally. Use `curl -i` to check that 1.5 proxy responses, including creation and ticket exchange, include `X-Happy-Oyster-Model: happyoyster-1.5-adventure`. This header must be absent for 1.0 and local validation errors.
+- Check world list pagination and verify that each Adventure `items[].model` is `happyoyster-1.5-adventure`.
+- For both lists, compare requests with and without the matching `model` filter. Mismatched or conflicting values must return `PARAM_INVALID` locally. Use `curl -i` to confirm `X-Happy-Oyster-Model: happyoyster-1.5-adventure` on Adventure proxy responses, including creation and ticket exchange. Other modes and local validation errors omit it.
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -513,10 +504,8 @@ Example:
 
 ```bash
 curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&model=$WORLD_MODEL" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -558,7 +547,6 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/travels/artifacts?encryptedTravelId=$TRAVEL_ID" \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -597,7 +585,6 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds/delete' \
-  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
