@@ -7,7 +7,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from src.app import create_request_handler
-from src.config import Config
+from src.config import load_env
 from src.lib.upstream_client import UpstreamResponse
 
 
@@ -20,16 +20,12 @@ class SilentLogger:
 
 
 def test_config():
-    return Config(
-        host="127.0.0.1",
-        port=0,
-        bailian_gateway_base_urls_by_mode={
-            mode: f"https://example.test/api/v2/apps/happyoyster-1.0-{name}"
-            for mode, name in ((1, "adventure"), (2, "directing"), (3, "acting"))
-        },
-        bailian_api_origin="https://example.test",
-        dashscope_api_key="sk-test",
-        request_timeout_ms=1_000,
+    return load_env(
+        {
+            "BAILIAN_API_HOST": "example.test",
+            "DASHSCOPE_API_KEY": "sk-test",
+            "REQUEST_TIMEOUT_MS": "1000",
+        }
     )
 
 
@@ -86,11 +82,16 @@ def stop_test_server(server):
     server.server_close()
 
 
-def http_request(url, method="GET", body=None, headers=None):
+def http_request_with_headers(url, method="GET", body=None, headers=None):
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status, response.read()
+            return response.status, response.read(), response.headers
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, error.read()
+            return error.code, error.read(), error.headers
+
+
+def http_request(url, method="GET", body=None, headers=None):
+    status, data, _ = http_request_with_headers(url, method, body, headers)
+    return status, data

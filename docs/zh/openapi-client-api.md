@@ -26,12 +26,12 @@ SDK 只面向百炼 app 网关公网业务地址调用。百炼网关鉴权后�
 
 | 项               | 值                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------- |
-| App ID          | 模式 `1/2/3` 选择 `happyoyster-1.0-adventure` / `happyoyster-1.0-directing` / `happyoyster-1.0-acting` |
+| App ID | Adventure 使用 `happyoyster-1.0-adventure` 或 `happyoyster-1.5-adventure`，Directing 使用 `happyoyster-1.0-directing`，Acting 使用 `happyoyster-1.0-acting` |
 | API Host        | `${BAILIAN_API_HOST}`，百炼 API Host（裸 host，不含 scheme 和 path）              |
 | 完整地址示例     | `https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds`       |
 | 鉴权             | `Authorization: Bearer ${API_KEY}`；支持的 SDK 运行态接口用临时 Key，管理类 / 仅服务端接口用主 Key |
 
-`BAILIAN_API_HOST` 从百炼控制台 API Key 页的“API Host”获取，例如 `llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com`。完整 OpenAPI 网关地址为 `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`；模式 1/2/3 分别选择 Adventure / Directing / Acting App ID。
+网关地址为 `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。Adventure 1.5 的创建、查询、换票、客户端 SDK 和产物等请求均须使用 `happyoyster-1.5-adventure`。账号须有对应权限。
 
 API Host 必须与同一账号、同一地域的 API Key 配套使用，否则网关可能返回 `AccessDenied` 或 `401`；各地域 API Key 相互独立，不能跨地域使用。
 
@@ -56,7 +56,7 @@ SDK 不要也不能自带 `x-dashscope-*` / `X-Ho-*` 网关注入头。本 demo 
 
 ### 3.1 请求
 
-- Path：先按 mode 选择 App ID，再拼接接口路径。例：`GET /openapi/v1/worlds` -> `GET https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds`。
+- Path 由模型对应的网关地址和接口路径组成。例如 `GET https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.5-adventure/openapi/v1/worlds`。
 - Query：原样透传，直接拼 URL。
 - Body：`POST` / `PUT` / `PATCH` 的 JSON body 即业务 body；`GET` / `DELETE` 无 body。
 
@@ -146,22 +146,24 @@ World ID / Travel ID 对外为加密串：
 | `403001` | `WORLD_NOT_OWNED`           | 世界不归属当前账号                             |
 | `403002` | `WORLD_NOT_READY`           | 世界状态非 READY，无法开始体验                     |
 | `403003` | `MAIN_API_KEY_REQUIRED`     | 当前接口仅允许主 API Key 调用，临时 Key 不可用 |
-| `403004` | `CONTENT_MODERATION_REJECTED` | 输入内容或指令被安审拦截                     |
+| `403004` | `CONTENT_MODERATION_REJECTED` | 输入未通过内容审核，或 Adventure 1.5 指令未通过场景适用性检查 |
 | `403005` | `CONTENT_COPYRIGHT_VIOLATION` | 输入图片版权 / IP 违规                       |
 | `403006` | `INSTRUCT_NOT_ALLOWED`      | `creationModel=scriptlist` 剧本世界不支持发送指令 |
 | `409000` | `STATE_CONFLICT`            | 当前资源状态与请求冲突                         |
 | `500001` | `INFERENCE_ALLOCATE_FAILED` | 推理资源分配失败                               |
 | `500000` | `SYSTEM_ERROR`              | 系统错误；服务异常会被 OpenAPI 包装成该码      |
 
-支持 Adventure 2.0 的环境还会返回以下业务码，均读取 `output.code`。
+支持 Adventure 1.5 的环境还会返回以下业务码，均读取 `output.code`。
 
 | 业务码 | 触发条件 |
 | --- | --- |
-| `400003` | Adventure 2.0 时长不是 JSON 整数 |
-| `400004` | Adventure 2.0 时长超出 60–180 秒，或当前契约下 Adventure 1.0 时长不在配置档位。后者在旧契约中可能返回 `400000`。 |
-| `400005` | 请求的模型不受支持或与 `mode` 不匹配；模型使用资格由百炼校验 |
+| `400003` | Adventure 1.5 的 `maxExperienceTimeSec` 不是 JSON 整数 |
+| `400004` | Adventure 1.5 时长超出 60–600 秒，或 Adventure 1.0 时长不在可用档位内。旧服务对 1.0 档位错误可能返回 `400000` |
+| `400005` | 无固定版本的入口收到未知或与模式不符的模型。1.5 专属入口收到不匹配的模型时返回 `400000` |
 | `409001` | 世界产物与已绑定模型不兼容，进房失败 |
 | `409002` | 世界保存的分辨率无效，进房失败 |
+| `429003` | 当前账号在该模型上的并发已达上限 |
+| `429004` | 当前账号在该模型上的会话并发已达上限 |
 | `500002` | 文本指令处理器不可用，提交未受理 |
 | `500003` | 文本指令入队失败，提交未受理 |
 
@@ -191,7 +193,7 @@ World ID / Travel ID 对外为加密串：
 
 ### 4.7 客户端标识
 
-GET 接口不支持 Query 参数 `userAgent`，World 全部接口也不读取 body `userAgent`。客户端标识优先通过 HTTP `User-Agent` Header 传递；仅 Travel 控制类 POST（如 `rewind` / `pause` / `resume` / `end` / `instruct` / `update-script`）可在 body 中显式传 `userAgent` 并优先于 Header。
+World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 
 ### 4.8 临时 API Key 签发（三方服务端接口）
 
@@ -221,7 +223,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_second
 
 ## 五、业务接口清单
 
-实际地址 = `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` + endpoint path（例如 `/openapi/v1/worlds`），由 mode 选择 App ID。
+请求地址为 `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` 加接口路径（如 `/openapi/v1/worlds`）。
 
 | #   | 接口             | Method | Path                                       | 需主 Key |
 | --- | ---------------- | ------ | ------------------------------------------ | -------- |
@@ -261,7 +263,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_second
 
 ### 1. 创建世界
 
-本节按 12 月 2 日的 Adventure 2.0 契约说明模型字段和文本指令。对外 Demo 按 `mode` 选择固定的正式 App ID；联调时请使用目标环境已开放的能力和账号获准的模型名。
+Adventure 1.0 和 1.5 的资源相互隔离。世界和体验列表只返回当前版本的记录。跨版本访问世界返回 `403001`，跨版本访问体验返回 `404000`。切换模型时请用初始素材新建世界。
 
 `POST /openapi/v1/worlds`，需主 Key。
 
@@ -271,10 +273,10 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_second
 
 | 字段                         | 类型    | 必填 | 说明                                           |
 | ---------------------------- | ------- | ---- | ---------------------------------------------- |
-| `mode`                       | integer | 是   | `1=adventure`，`2=directing`，`3=acting`                          |
-| `model` | string | 否 | 目标环境支持模型选择时，可指定该 `mode` 下账号获准使用的世界模型。省略则由服务端为该模式选择默认模型 |
+| `mode` | integer | 条件 | `1=adventure`、`2=directing`、`3=acting`。1.5 入口自动绑定 `1`，显式传其他值返回 `400000` |
+| `model` | string | 否 | 1.5 入口仅接受 `happyoyster-1.5-adventure`，省略时自动绑定 |
 | `async`                      | boolean | 否   | 默认 `true`；`false` 同步等待                  |
-| `creationModel`              | string  | 否   | `simple`（默认）/ `scriptlist`；仅 `mode=2` 有效 |
+| `creationModel` | string | 否 | 默认 `simple`。Adventure 1.5 只支持 `simple`，仅 Directing 可以选择 `scriptlist` |
 | `prompt`                     | string  | 条件 | Adventure / Acting first_frame 与 Directing simple 必填；ScriptList 不接受 |
 | `eventStyle`                 | string  | 否   | `normal` / `dramatic`                          |
 | `refWorldId`                 | string  | 否   | 参考模板世界加密 ID                            |
@@ -282,7 +284,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_second
 | `uploadMode`                 | string  | 否   | Adventure / Acting：仅 `first_frame` |
 | `aspectRatio` | string | 否 | 仅 Acting：`9:16`（默认）/ `16:9`，图片画幅须匹配 |
 | `firstFrameImage`            | object  | 条件   | Adventure / Acting 与 ScriptList 必填；Directing simple 可选：`{ url 或 base64, referenceType }` |
-| `resolution` | string | 否 | Directing 和 Adventure 2.0 支持 `480p`（默认）或 `720p`。Adventure 2.0 在创建时选定，进房继承世界档位；例如 `1080p` 返回 `400000` |
+| `resolution` | string | 否 | Directing 和 Adventure 1.5 支持 `480p`（默认）或 `720p`。Adventure 1.5 在创建时选定，进房继承世界档位；例如 `1080p` 返回 `400000` |
 | `layout`                     | string  | 否   | Directing：`Stable` / `Fast`                       |
 | `narrative`                  | string  | 否   | Directing：`Calm` / `Dramatic` / `Normal`          |
 | `inputImages`                | array   | 否   | `[{ url 或 base64, referenceType }]`           |
@@ -321,13 +323,13 @@ ScriptList 完整 schema 和约束：
 
 本接口的参数错误统一使用 OpenAPI 业务信封：参数或枚举非法、`Content-Type` 不是 `application/json`、畸形 JSON、图片对象同时传 `url` 与 `base64`、base64 为空或无法解码、图片超出大小/像素/比例限制、URL 非合法 HTTP(S) 图片地址等，均返回 HTTP `200` 且 `output.code=400000`；不要按旧行为期待 HTTP `400` / `415`。
 
-响应 data：`encryptedWorldId`、`status`、`firstFrame`、`model`。`model` 在受理创建时绑定，异步构建期间保持固定。未知或与 `mode` 不匹配的模型返回 `400005`，资格不足由百炼返回错误。要体验其他模型，使用初始输入新建世界，并为新世界取票。
+响应 data 包含 `encryptedWorldId`、`status`、`firstFrame`、`model`。创建请求受理后，模型在整个构建过程中保持不变。使用资格由百炼校验。
 
 ### 2. 世界列表
 
 `GET /openapi/v1/worlds`，需主 Key。
 
-Query：`page`、`pageSize`、`status`、`mode`。
+Query：`page`、`pageSize`、`status`、`mode`、`model`。在 1.5 入口，`model` 可省略，显式传值时只允许 `happyoyster-1.5-adventure`，否则返回 `400000`。
 
 - `page` 默认 `1`
 - `pageSize` 默认 `20`，最大 `100`
@@ -336,7 +338,7 @@ Query：`page`、`pageSize`、`status`、`mode`。
 
 响应 data：`items[]` + `pagination`。
 
-`items[]` 字段：`encryptedWorldId`、`name`、`status`、`mode`、`model`、`previewUrl`、`createdAt`、`perspective`、`creationModel`、`uploadMode`。每条记录返回各自的创建模型，列表查询沿用现有筛选条件。
+`items[]` 字段：`encryptedWorldId`、`name`、`status`、`mode`、`model`、`previewUrl`、`createdAt`、`perspective`、`creationModel`、`uploadMode`。每条记录返回各自的创建模型。
 
 ### 3. 查构建状态
 
@@ -344,7 +346,7 @@ Query：`page`、`pageSize`、`status`、`mode`。
 
 Query：`encryptedWorldId` 必填。
 
-响应 data：`encryptedWorldId`、`status`、`firstFrame`、`model`、`name`（仅 ready）、`mode`（仅 ready）。构建中、成功和失败时均返回创建时绑定的模型。 Adventure 2.0 的 `data.width`、`data.height` 是可空的实际像素尺寸，服务端已取得尺寸时才有值。
+响应 data：`encryptedWorldId`、`status`、`firstFrame`、`model`、`name`（仅 ready）、`mode`（仅 ready）。构建中、成功和失败时均返回创建时绑定的模型。 Adventure 1.5 的 `data.width`、`data.height` 是可空的实际像素尺寸，服务端已取得尺寸时才有值。
 
 ### 4. 世界详情
 
@@ -378,11 +380,11 @@ Body：`encryptedWorldId` 必填。鉴权仅依赖网关 AK Header，不再传 `
 
 使用临时 API Key 鉴权，并在 body 中传 `ticket`，两者缺一不可。ticket 无效或过期返回 `401010`，已使用返回 `401011`。
 
-进房使用已有 `ticket`，可传 `maxExperienceTimeSec` 设置时长。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 2.0 默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。Adventure 2.0 的时长若非 JSON 整数，返回 `400003`。59、181 等越界整数返回 `400004`，此时 ticket 尚未消耗。Adventure 1.0 的时长若不在配置档位内，当前契约返回 `400004`，使用旧契约的部署可能返回 `400000`。
+客户端使用 `ticket` 进房。Adventure 1.5 的 `maxExperienceTimeSec` 支持 60–600 秒的任意 JSON 整数，默认 60 秒。非整数返回 `400003`，越界整数（如 59、601）返回 `400004`，修正后可用同一有效票据重试。Adventure 1.0 支持 60、90、120 秒，默认 60 秒。
 
 响应 data：`encryptedTravelId`、`encryptedWorldId`、`mode`、`model`、`creationModel`、`playUrl`（当前通常为 `null`）、`firstFrame`、`rtcConfig`、`version`、`noStreamAutoEndTimeoutSec`、`maxExperienceTimeSec`。`model` 是服务端为本局 Travel 确定的模型。`maxExperienceTimeSec` 是本局获准的 Adventure 总秒数，Directing 和 Acting 无此时长。兼容缺少这些字段的响应时，将缺省值视为未知。
 
-Adventure 2.0 客户端从 `output.data.model` 确定本局能力。服务端优先使用世界创建时绑定的模型，旧世界记录缺绑定时使用该模式当前默认模型。产物不兼容时返回 `409001`，保留原世界及其模型。`data.resolution` 继承世界创建时的档位，无效档位返回 `409002`。实际像素尺寸 `data.width`、`data.height` 可为 `null`。例如世界为 `720p`，请求 125 秒时，成功响应应包含 `resolution="720p"` 和 `maxExperienceTimeSec=125`。
+Adventure 1.5 进房返回 `version="wanderV3"`，不支持暂停、恢复、回溯或更新脚本。Adventure 1.5 客户端从 `output.data.model` 确定本局能力。服务端优先使用世界创建时绑定的模型，旧世界记录缺绑定时使用该模式当前默认模型。产物不兼容时返回 `409001`，保留原世界及其模型。`data.resolution` 继承世界创建时的档位，无效档位返回 `409002`。实际像素尺寸 `data.width`、`data.height` 可为 `null`。例如世界为 `720p`，请求 125 秒时，成功响应应包含 `resolution="720p"` 和 `maxExperienceTimeSec=125`。
 
 `rtcConfig` 字段：`channelId`、`appId`、`token`、`userId`。
 
@@ -400,7 +402,7 @@ Query：
 
 响应 data：`encryptedTravelId`、`status`、`rtcStatus`、`updateTime`、`userInstructions[]`、`chapters[]`、`characterActions[]`、`environmentActions[]`。
 
-Adventure 2.0 的 `output.data.userInstructions[].status` 描述单条指令。`UNEXECUTED` 包括已受理、解析中和等待发布。`EXECUTED` 表示服务端已确认发布并记录预期生效轮次，画面须另行验证。`DEPRECATED` 涵盖回溯作废，也包括发布前被替代或取消。`DELETED` 沿用回溯删除的隐藏逻辑。`FAILED` 表示处理明确失败；`UNKNOWN` 表示发布结果或生效位置尚未确认，应保留原记录继续查询，避免自动重发。`data.status` 描述整局 Travel。旧模型沿用其指令状态，客户端保留无法识别的新值。
+Adventure 1.5 的 `output.data.userInstructions[].status` 描述单条指令。`UNEXECUTED` 包括已受理、解析中和等待发布。`EXECUTED` 表示服务端已确认发布并记录预期生效轮次，画面须另行验证。`DEPRECATED` 涵盖回溯作废，也包括发布前被替代或取消。`DELETED` 沿用回溯删除的隐藏逻辑。`FAILED` 表示处理明确失败；`UNKNOWN` 表示发布结果或生效位置尚未确认，应保留原记录继续查询，避免自动重发。`data.status` 描述整局 Travel。旧模型沿用其指令状态，客户端保留无法识别的新值。
 
 `chapters[]` 字段：`chapterId`、`title`、`brief`、`actRange`、`startTime`、`endTime`、`chapterImage`。
 
@@ -441,11 +443,11 @@ Body：
 
 `POST /openapi/v1/travels/instruct`
 
-运行中的 Directing simple、Acting 和已开放文本能力的 Adventure 可以提交 `encryptedTravelId` 与非空 `content`。可选的 `clientRequestId` 是计量去重键，允许 1–32 位字母、数字、下划线或连字符，按 Travel 计量。Adventure 预设按键沿用 RTC DataChannel 的 `cmd.interaction`。
+运行中的 Directing simple、Acting 和 Adventure 1.5 可提交 `encryptedTravelId` 与非空 `content`。可选的幂等键 `clientRequestId` 接受 1–32 位字母、数字、下划线或连字符。Adventure 1.0 仅支持 RTC 控制。
 
 响应 data：`encryptedTravelId`、`content`、`accepted`。`accepted=true` 表示已受理，可提示“指令已提交”。后续执行结果读取状态接口的 `userInstructions[].status`，画面效果需要单独观察。
 
-Adventure 2.0 仅对同一 Travel、同一会话内已开始生成且未超时的相同文本去重。比较时忽略首尾空白，重复提交仍返回 `accepted=true`，只保留原指令行。仅在队列中等待的文本不在该窗口；完成、失败或过期后可再次提交。处理器不可用或入队失败时读取 `output.code` 和 `output.message`（`500002`、`500003`）。
+同一 Adventure 1.5 会话中，重复文本（忽略首尾空白）在排队、处理或冷却窗口内只保留原记录，重复请求仍可返回 `accepted=true`。处理器不可用或入队失败时读取 `output.code` 和 `output.message`（`500002`、`500003`）。
 
 `creationModel=scriptlist` 的剧本世界不支持发送指令，调用返回 `403006 INSTRUCT_NOT_ALLOWED`；应改用 `update-script` 全量更新。
 
@@ -461,11 +463,11 @@ Body：`encryptedTravelId` 必填，`scriptList` 必填。`scriptList.acts` 必�
 
 `GET /openapi/v1/travels`，需主 Key。
 
-Query：`page`、`pageSize`、`status`、`encryptedWorldId`。
+Query：`page`、`pageSize`、`status`、`encryptedWorldId`、`model`。在 1.5 入口，`model` 可省略，显式传值时只允许 `happyoyster-1.5-adventure`，否则返回 `400000`。
 
 响应 data：`items[]` + `pagination`。
 
-`items[]` 字段：`encryptedTravelId`、`status`、`mode`、`encryptedWorldId`、`durationSec`、`createdAt`、`endedAt`。
+`items[]` 字段：`encryptedTravelId`、`status`、`mode`、`encryptedWorldId`、`durationSec`、`createdAt`、`endedAt`。Adventure 1.5 还返回 `model`。
 
 ### 16. 查产物
 
@@ -484,7 +486,7 @@ Query：`encryptedTravelId` 必填。
 1. Query 参数为驼峰。后端读取 `pageSize`、`encryptedWorldId` 等；百炼原样透传 query，`page_size` 等下划线写法会被忽略或走默认值。
 2. `mode` 是数值类型码，`1=adventure`、`2=directing`、`3=acting`。创建、列表过滤和响应都用数值，勿传旧版字符串。
 3. 客户端开始体验后要以 `noStreamAutoEndTimeoutSec` 为上限监控推流状态；超时未见推流态（如 `PUSHING`）时调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
-4. GET 接口不支持 Query 参数 `userAgent`；World 接口也不读取 body `userAgent`。请用 HTTP `User-Agent` Header 作为客户端标识。
+4. World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 5. 部分服务端链路耗时头不会透传到 SDK，例如 `X-WorldModel-Request-Received-At-Ms` 与 `X-WorldModel-Request-Completed-At-Ms`。
 6. SDK 侧耗时看网关自带头：`req-arrive-time`、`resp-start-time`、`req-cost-time`、`x-envoy-upstream-service-time`。
 
@@ -547,16 +549,16 @@ curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directi
 }
 ```
 
-显式指定 Adventure 模型时，在完整的创建请求中加入以下字段。将占位符替换为账号已获准使用的模型名。
+使用 `happyoyster-1.5-adventure` 入口创建世界时，在完整请求中加入以下字段。
 
 ```json
-{ "mode": 1, "model": "<authorized-adventure-model>" }
+{ "mode": 1, "model": "happyoyster-1.5-adventure" }
 ```
 
 成功响应中的以下字段给出本次创建绑定的模型。
 
 ```json
-{ "output": { "data": { "model": "<authorized-adventure-model>" } } }
+{ "output": { "data": { "model": "happyoyster-1.5-adventure" } } }
 ```
 
 ### 8.3 错误响应

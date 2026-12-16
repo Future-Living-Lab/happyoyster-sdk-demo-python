@@ -5,12 +5,11 @@ from dataclasses import dataclass
 from typing import Mapping, Optional
 from urllib.parse import parse_qs
 
+from ...config import ADVENTURE_15, MODELS_BY_MODE
 from ...lib.gateway_error import GatewayError
 from ...lib.http_utils import TEXT_CONTENT_TYPE, send_body
 from ...lib.request_body import read_request_body
 from ..providers.bailian_app_provider import call_bailian_app
-
-_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -20,7 +19,7 @@ class ProxyRequest:
     search: str
     headers: Mapping[str, str]
     body: Optional[bytes]
-    mode: int
+    model: str
 
 
 def _normalize_mode(value):
@@ -33,23 +32,36 @@ def _normalize_mode(value):
     return int(mode)
 
 
-def _body_mode(body):
-    if not body:
-        return _MISSING
+def _creation_fields(body):
     try:
         parsed = json.loads(body)
     except (ValueError, UnicodeDecodeError):
-        return _MISSING
-    return parsed.get("mode", _MISSING) if isinstance(parsed, dict) else _MISSING
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
-def _resolve_mode(handler, url, upstream_path, body):
+def _resolve_model(handler, url, upstream_path, body):
+    is_worlds = upstream_path == "/openapi/v1/worlds"
+    is_create = is_worlds and handler.command == "POST"
+    creation = _creation_fields(body) if is_create and body else {}
     candidates = handler.headers.get_all("X-Happy-Oyster-Mode") or []
-    if upstream_path == "/openapi/v1/worlds" and handler.command == "GET":
-        candidates.extend(parse_qs(url.query, keep_blank_values=True).get("mode", []))
-    if upstream_path == "/openapi/v1/worlds" and handler.command == "POST":
-        candidates.append(_body_mode(body))
-    modes = [_normalize_mode(value) for value in candidates if value is not _MISSING]
+    headers = handler.headers.get_all("X-Happy-Oyster-Model")
+    models = [", ".join(headers)] if headers else []
+    if "mode" in creation:
+        candidates.append(creation["mode"])
+    if "model" in creation:
+        models.append(creation["model"])
+    if handler.command == "GET" and (is_worlds or upstream_path == "/openapi/v1/travels"):
+        query = parse_qs(url.query, keep_blank_values=True)
+        if is_worlds:
+            candidates.extend(query.get("mode", []))
+        models.extend(query.get("model", []))
+
+    if any(value != models[0] for value in models):
+        raise GatewayError("PARAM_INVALID", "Request model values must match")
+    modes = [_normalize_mode(value) for value in candidates]
+    if is_create and not modes and models and models[0] == ADVENTURE_15:
+        modes.append(1)
     if not modes:
         raise GatewayError(
             "PARAM_INVALID",
@@ -57,25 +69,32 @@ def _resolve_mode(handler, url, upstream_path, body):
         )
     if any(mode != modes[0] for mode in modes):
         raise GatewayError("PARAM_INVALID", "Request mode values must match")
-    return modes[0]
+    allowed = MODELS_BY_MODE[modes[0]]
+    model = models[0] if models else allowed[0]
+    if model not in allowed:
+        raise GatewayError("PARAM_INVALID", "Unsupported model for the requested mode")
+    return model
 
 
 def handle_proxy(handler, *, config, fetch_impl, url, upstream_path):
     body = read_request_body(handler)
-    mode = _resolve_mode(handler, url, upstream_path, body)
     proxy_request = ProxyRequest(
         method=handler.command,
         path=upstream_path,
         search=f"?{url.query}" if url.query else "",
         headers=handler.headers,
         body=body,
-        mode=mode,
+        model=_resolve_model(handler, url, upstream_path, body),
     )
 
     upstream = call_bailian_app(proxy_request, config=config, fetch_impl=fetch_impl)
+    headers = {}
+    if proxy_request.model == ADVENTURE_15:
+        headers["X-Happy-Oyster-Model"] = proxy_request.model
     send_body(
         handler,
         upstream.status_code,
         upstream.body,
         content_type=upstream.content_type or TEXT_CONTENT_TYPE,
+        headers=headers,
     )

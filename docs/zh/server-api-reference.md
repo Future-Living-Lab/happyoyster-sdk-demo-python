@@ -27,7 +27,17 @@ export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
 
-`BAILIAN_API_HOST` 从百炼控制台 API Key 页的“API Host”获取，例如 `llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com`。本 demo 按 `mode` 选择固定线上 App ID：`1=adventure`、`2=directing`、`3=acting`，再拼接 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。World 创建和列表从 body/query 读取 `mode`；其他接口通过 `X-Happy-Oyster-Mode: 1|2|3` 指定。此请求头不会转发给上游。这里只支持上述正式版 App ID。
+从百炼控制台 API Key 页获取 `BAILIAN_API_HOST`，网关地址为 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。
+
+`mode=1` 支持 `happyoyster-1.0-adventure`（默认）和 `happyoyster-1.5-adventure`。`mode=2` 使用 `happyoyster-1.0-directing`，`mode=3` 使用 `happyoyster-1.0-acting`。
+
+创建世界时可用请求体 `mode`，世界列表可用查询参数 `mode`。其他代理请求须携带 `X-Happy-Oyster-Mode: 1|2|3`。要使用 Adventure 1.5，每次请求都带上 `X-Happy-Oyster-Mode: 1` 和 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`，包括列表、构建状态、详情、换票、删除、历史及产物查询。两个请求头只供 Demo 选路，转发前会移除。签发临时 API Key 无需指定模式和模型。
+
+`POST /server-api/worlds` 还可用请求体 `model` 选路。单独指定 `happyoyster-1.5-adventure` 即可推断 `mode=1`。同一参数在多处提供时必须一致，未知模型、跨模式及冲突值会在本地返回 `PARAM_INVALID`。1.0 和 1.5 的世界与体验相互隔离，切换模型须新建世界，客户端 SDK 也要使用相同的模型名。
+
+`GET /server-api/worlds` 和 `GET /server-api/travels` 也可以用查询参数 `model` 选择模型。查询参数和模型头同时出现或 `model` 重复出现时，所有值必须一致。世界列表仍需提供 `mode` 或模式头，体验列表仍需提供模式头。
+
+经 Adventure 1.5 入口代理的响应会带上 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`。该响应头由 Demo 根据已校验的路由生成，仅确认入口，业务结果仍需检查 `output.code`。不会透传上游的同名响应头，其他模型和本地校验错误不带此头。若请求 1.5 时记录缺少 `model` 且响应头也未确认 1.5，客户端应停止操作。
 
 API Host 必须与同一账号、同一地域的 API Key 配套使用，否则网关可能返回 `AccessDenied` 或 `401`；各地域 API Key 相互独立，不能跨地域使用。
 
@@ -116,13 +126,13 @@ ticket 有效期为 30 分钟，由 `enter-travel` 一次性消费。临时 API 
 
 `async=false` 会长时间占住 HTTP 请求，不建议作为服务端主路径。
 
-服务端负责世界管理、换票、Travel 历史与产物以及 ScriptList 全量更新。客户端 SDK 使用临时 Key 和 ticket 调用 `POST /openapi/v1/travels/enter-travel`。客户端可传 `maxExperienceTimeSec` 请求本局时长。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 2.0 默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。从 OpenAPI 入场响应的 `output.data.model` 确定本局能力，读取获准总秒数 `maxExperienceTimeSec`、继承的 `resolution` 与可空的实际像素尺寸 `width`、`height`。旧响应缺字段时按未知处理。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+服务端负责世界管理、换票、Travel 历史与产物以及 ScriptList 全量更新。客户端 SDK 使用临时 Key 和 ticket 调用 `POST /openapi/v1/travels/enter-travel`。客户端可传 `maxExperienceTimeSec` 请求本局时长。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 1.5 默认 60 秒，支持 60 到 600 秒之间的任意 JSON 整数（含端点），例如 125 秒。从 OpenAPI 入场响应的 `output.data.model` 确定本局能力，读取获准总秒数 `maxExperienceTimeSec`、继承的 `resolution` 与可空的实际像素尺寸 `width`、`height`。旧响应缺字段时按未知处理。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
 
-目标环境支持 Adventure 文本指令时，客户端可在运行中调用 `POST /openapi/v1/travels/instruct`。响应中的 `accepted=true` 表示已受理。逐条执行结果见 `GET /openapi/v1/travels/status` 响应中的 `data.userInstructions[].status`。预设按键沿用 RTC DataChannel。
+Adventure 1.5 运行中可调用 `POST /openapi/v1/travels/instruct`，Adventure 1.0 仅支持 RTC 控制。`accepted=true` 表示已受理，逐条执行结果见 `GET /openapi/v1/travels/status` 的 `data.userInstructions[].status`。
 
 有关模型不兼容、时长校验、同文重复提交以及指令发布状态，请参阅[客户端 OpenAPI 文档](./openapi-client-api.md)。
 
-最新 OpenAPI 不支持任何 GET 接口通过 Query 传 `userAgent`，World 相关 POST body 也不读取 `userAgent`；客户端标识请使用 HTTP `User-Agent`，Travel 控制类 POST 才可在 body 中显式传 `userAgent`。
+World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 
 ## 三、接口详情
 
@@ -179,10 +189,10 @@ Query 和 Body 同时存在时，优先使用 Query。
 
 | 字段              | 类型    | 必填 | 说明                                              |
 | ----------------- | ------- | ---- | ------------------------------------------------- |
-| `mode`            | integer | 是   | `1=adventure`，`2=directing`，`3=acting`                             |
-| `model` | string | 否 | 目标环境支持模型选择时，可显式指定与 `mode` 匹配且账号获准的世界模型。省略时服务端使用该模式的默认模型。网关 App ID 仍由 `mode` 选择 |
+| `mode` | integer | 条件 | `1=adventure`、`2=directing`、`3=acting`。已提供模式请求头或显式选择 Adventure 1.5 时可省略 |
+| `model` | string | 否 | 使用与模式及路由请求头一致的正式模型名。Adventure 1.5 建议显式填写 `happyoyster-1.5-adventure` |
 | `async`           | boolean | 否   | 默认 `true`；`false` 同步等待，容易被网关超时打断 |
-| `creationModel`   | string  | 否   | `simple`（默认）/ `scriptlist`；仅 `mode=2` 有效  |
+| `creationModel` | string | 否 | 默认 `simple`。Adventure 1.5 只支持 `simple`，仅 Directing 可以选择 `scriptlist` |
 | `prompt`          | string  | 条件 | Adventure / Acting first_frame 与 Directing simple 必填；ScriptList 不接受 |
 | `eventStyle`      | string  | 否   | `normal` / `dramatic`                             |
 | `refWorldId`      | string  | 否   | 参考模板世界加密 ID                               |
@@ -190,7 +200,7 @@ Query 和 Body 同时存在时，优先使用 Query。
 | `uploadMode`      | string  | 否   | Adventure / Acting：仅 `first_frame` |
 | `aspectRatio` | string | 否 | 仅 Acting：`9:16`（默认）/ `16:9`，图片画幅须匹配 |
 | `firstFrameImage` | object  | 条件   | Adventure / Acting 与 ScriptList 必填；Directing simple 可选：`{ url 或 base64, referenceType }` |
-| `resolution` | string | 否 | Directing 和 Adventure 2.0 支持 `480p`（默认）或 `720p`。2.0 进房继承世界创建档位 |
+| `resolution` | string | 否 | Directing 和 Adventure 1.5 支持 `480p`（默认）或 `720p`。1.5 进房继承世界创建档位 |
 | `layout`          | string  | 否   | Directing：`Stable` / `Fast`                          |
 | `narrative`       | string  | 否   | Directing：`Calm` / `Dramatic` / `Normal`             |
 | `inputImages`     | array   | 否   | 额外参考图：`[{ url 或 base64, referenceType }]`      |
@@ -215,7 +225,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `encryptedWorldId` | string      | 加密世界 ID，后续查询和换凭证使用 |
 | `status`           | string      | `generating` / `ready` / `failed` |
 | `firstFrame`       | string/null | 首帧图地址                        |
-| `model` | string | 受理时绑定的世界模型。不支持的模型或模式不匹配返回 `400005`。使用资格由百炼校验；换模型时用初始输入新建世界并重新取票 |
+| `model` | string | 世界受理创建时绑定的模型。账号须已开通该模型。换模型时请新建世界并重新取票 |
 
 ### 3. 查询构建状态
 
@@ -237,7 +247,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `status`           | string       | `generating` / `ready` / `failed`          |
 | `firstFrame`       | string/null  | 首帧图地址                                 |
 | `model` | string | 创建时绑定的世界模型，构建中、完成和失败时保持一致 |
-| `width`、`height` | integer/null | Adventure 2.0 已取得的实际像素尺寸；未知时为 `null` |
+| `width`、`height` | integer/null | Adventure 1.5 已取得的实际像素尺寸；未知时为 `null` |
 | `name`             | string/null  | 世界名称，通常 `ready` 后返回              |
 | `mode`             | integer/null | `1=adventure`，`2=directing`，`3=acting`，通常 `ready` 后返回 |
 
@@ -263,7 +273,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
 | `model` | string | 世界创建时绑定的模型 |
 | `prompt`           | string/null | 创建时的主题描述            |
-| `creationModel`    | string      | `simple` / `scriptlist`     |
+| `creationModel` | string | 否 | 默认 `simple`。Adventure 1.5 只支持 `simple`，仅 Directing 可以选择 `scriptlist` |
 | `previewUrl`       | string/null | 世界预览地址                |
 | `eventStyle`       | string/null | `normal` / `dramatic`       |
 | `perspective`      | string/null | `first_person` / `third_person` |
@@ -317,8 +327,9 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `pageSize` | integer | 否   | 默认 `20`，最大 `100`             |
 | `status`   | string  | 否   | `ready` / `failed` / `generating` |
 | `mode`     | integer | 条件 | 用于选择 App；未传 `X-Happy-Oyster-Mode` 时必填。`1=adventure`，`2=directing`，`3=acting` |
+| `model` | string | 否 | 选择并筛选指定模型。与 `X-Happy-Oyster-Model` 同时传入时须保持一致 |
 
-每次调用只查询一个模式；如需合并列表，请分别查询模式 1、2、3。
+每次调用只查询一个模型。如需合并列表，请分别查询 Adventure 1.0、Adventure 1.5、Directing 和 Acting。
 
 响应 `output.data`：
 
@@ -337,7 +348,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
 | `model` | string | 此条记录对应世界的创建模型 |
 | `perspective`      | string/null | `first_person` / `third_person` |
-| `creationModel`    | string      | `simple` / `scriptlist` |
+| `creationModel` | string | 否 | 默认 `simple`。Adventure 1.5 只支持 `simple`，仅 Directing 可以选择 `scriptlist` |
 | `uploadMode`       | string/null | `first_frame`（历史记录可能为 `scenario_role`） |
 | `aspectRatio` | string/null | Acting：`9:16` / `16:9` |
 | `createdAt`        | string      | 创建时间                    |
@@ -362,6 +373,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | 字段               | 类型    | 必填 | 说明                                                    |
 | ------------------ | ------- | ---- | ------------------------------------------------------- |
 | `page`             | integer | 否   | 当前页                                                  |
+| `model` | string | 否 | 选择并筛选指定模型。与 `X-Happy-Oyster-Model` 同时传入时须保持一致 |
 | `pageSize`         | integer | 否   | 每页数量                                                |
 | `status`           | string  | 否   | `init` / `pending` / `running` / `completed` / `failed` |
 | `encryptedWorldId` | string  | 否   | 按世界过滤                                              |
@@ -381,6 +393,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `status`            | string       | Travel 状态           |
 | `mode`              | integer      | `1=adventure`，`2=directing`，`3=acting` |
 | `encryptedWorldId`  | string       | 加密世界 ID           |
+| `model` | string | Adventure 1.5 记录对应的体验模型 |
 | `durationSec`       | integer/null | 时长秒数              |
 | `createdAt`         | string       | 创建时间              |
 | `endedAt`           | string/null  | 结束时间              |

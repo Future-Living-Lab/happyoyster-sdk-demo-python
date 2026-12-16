@@ -7,15 +7,6 @@ The single source of truth for the endpoint list, request parameters, and respon
 
 These curl commands target a local integration testing environment. For production integration, the third-party server must add its own business login, authorization, tenant isolation, and resource ownership checks on top of `/server-api/*`.
 
-## Android integration results on 2026-12-03
-
-| Test scope | Observed result |
-| --- | --- |
-| Adventure 2.0 controls on an Android device using a test fixture | All 19 controls produced their expected command values. |
-| Entry API with the Singapore staging region explicitly selected | Entry returned a granted duration of 125 seconds. The session ended normally on request. |
-| Public Android demo on the shared trial route | The device did not enter a session through this route. |
-| Production-account RTC and in-scene action effects | RTC playback with a production account and the effects of all 19 controls in applicable scenes still need verification. |
-
 ## 1. Pre-test Setup
 
 Before starting, you must configure the Bailian API Host and the main API Key:
@@ -26,7 +17,7 @@ export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
 
-`BAILIAN_API_HOST` is obtained from the "API Host" field on the API Key page of the Bailian console, for example `llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com`. This demo selects the fixed online App ID by mode (`1=adventure`, `2=directing`, `3=acting`) and builds `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`.
+Use the API Host from the Bailian console. The demo selects `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` by mode and model. Adventure 1.5 uses `happyoyster-1.5-adventure`.
 
 The API Host must be used with an API Key from the same account and region; otherwise the gateway may return `AccessDenied` or `401`. API Keys are region-specific and cannot be used across regions.
 
@@ -88,7 +79,7 @@ Common response conventions:
 - Business data: read `output.data`.
 - If a top-level string `code` is returned, treat it as a proxy or gateway-layer error.
 - `mode` uses numeric values: `1=adventure`, `2=directing`, `3=acting`; do not pass strings.
-- Do not pass `userAgent` in GET query strings or World POST bodies; if you need to identify the client, use the HTTP `User-Agent` header.
+- Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.2 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 - The current demo demonstrates a single-user / single main API Key scenario and does not implement business-level user isolation.
 - When Bailian injects a workspace, Worlds and Travels are isolated by `uid + workspace`. Assert `403001` for a cross-workspace World and `404000` for a cross-workspace Travel. Do not construct `x-dashscope-*` / `X-Ho-*` headers yourself.
 
@@ -97,6 +88,7 @@ During testing it is recommended to record these variables:
 ```bash
 WORLD_ID='fill in encryptedWorldId after creating a world'
 WORLD_MODE=2  # Use the mode from world creation: 1 for Adventure, 2 for Directing, 3 for Acting.
+WORLD_MODEL=happyoyster-1.0-directing  # Match the creation request. For Acting use happyoyster-1.0-acting.
 TRAVEL_TICKET='fill in ticket after getting the Travel ticket'
 TRAVEL_ID='fill in encryptedTravelId once a client-side Travel exists'
 ```
@@ -180,6 +172,8 @@ POST /server-api/worlds
 Directing example:
 
 ```bash
+WORLD_MODE=2
+WORLD_MODEL=happyoyster-1.0-directing
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -192,17 +186,23 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Set `WORLD_MODE` to the mode in the creation request. Use it for subsequent queries and ticket exchange.
+Save the returned `encryptedWorldId` as `WORLD_ID`. Keep `WORLD_MODE` and `WORLD_MODEL` aligned with that world. Use `X-Happy-Oyster-Model: happyoyster-1.5-adventure` for 1.5. Both lists also accept the `model` query filter. Mode 1 selects 1.0 if neither is provided.
 
-Adventure first_frame example:
+Adventure 1.5 first_frame example:
 
 `https://cdn.example.com/*.jpg` is a placeholder resource URL and will fail if copied as-is. For integration testing, replace it with a real, publicly accessible image URL in the expected format.
 
 ```bash
+WORLD_MODE=1
+WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": 1,
+    "model": "happyoyster-1.5-adventure",
+    "resolution": "720p",
     "async": true,
     "prompt": "An ancient city floating above the clouds",
     "perspective": "first_person",
@@ -214,14 +214,19 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Adventure first_frame base64 example:
+Adventure 1.5 first_frame base64 example:
 
 ```bash
 IMAGE_BASE64="$(base64 -i your-image.png | tr -d '\n')"
+WORLD_MODE=1
+WORLD_MODEL=happyoyster-1.5-adventure
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H 'Content-Type: application/json' \
   -d "{
     \"mode\": 1,
+    \"model\": \"$WORLD_MODEL\",
     \"async\": true,
     \"prompt\": \"Rainy neon street at night\",
     \"perspective\": \"first_person\",
@@ -237,6 +242,8 @@ Acting first_frame example (portrait image by default):
 `https://cdn.example.com/portrait.jpg` is a placeholder. Replace it with an accessible portrait image URL.
 
 ```bash
+WORLD_MODE=3
+WORLD_MODEL=happyoyster-1.0-acting
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -251,8 +258,8 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 
 Main request parameters:
 
-- `mode`: required, `1=adventure`, `2=directing`, `3=acting`.
-- On a deployment that supports Adventure 2.0, create two worlds with the same inputs, once omitting `model` and once providing an authorized model. Compare `output.data.model` with the expected binding for each. Expect `400005` for an unsupported or mode-incompatible model and a Bailian entitlement error for an unauthorized account. Verify that neither failure creates a world with a fallback model.
+- Supply `mode` on creation (`1=adventure`, `2=directing`, `3=acting`). It is optional with a mode header or an explicit Adventure 1.5 model.
+- Check that `output.data.model` matches the selection. Omitting body `model` while keeping the 1.5 model header should still bind 1.5. For 1.0, keep `mode=1` but omit the model header and body fields `model` and `resolution`. Unknown models, incompatible modes and header/body conflicts should return `PARAM_INVALID` locally.
 - `async`: optional, defaults to `true`; `false` waits synchronously, which can take up to 120 seconds.
 - `prompt`: required for Adventure / Acting first_frame and Directing simple; ScriptList uses `scriptList.synopsis` instead.
 - `eventStyle`: optional, `normal` / `dramatic`.
@@ -263,7 +270,7 @@ Main request parameters:
 - Image objects: `firstFrameImage`, `inputImages[]`, and `scriptList.subjects[].refImage` use either an HTTP(S) `url` or raw/data-URI `base64`, but not both. JPG/JPEG/PNG/WebP images must be strictly smaller than 30 MB and at most 4096×4096 pixels. Adventure / Directing first frames require a landscape ratio of `1.5..2.0`; Acting uses the requested portrait or landscape ratio.
 - ScriptList creation and `update-script` both require exactly 45 acts, ordered as continuous, non-duplicate turns 1 through 45. Assert the complete schema: `synopsis` is required on create; subjects are limited to 6 with valid labels, types, and text lengths; content is limited to 2,000 characters per act and 100,000 total; and `cameraType`, `shotSize`, and `cut` use only the documented enums.
 
-Also test the unified creation error response: non-`application/json` Content-Type, malformed JSON, invalid enums, and invalid image size / format / ratio must all return HTTP `200` with `output.code=400000`, not HTTP `400` / `415`.
+Use valid routing headers before testing creation errors. The upstream should return HTTP `200` and `output.code=400000` for a non-JSON Content-Type, malformed JSON, an invalid enum or an invalid image.
 
 Key fields to check on success:
 
@@ -288,6 +295,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -320,6 +328,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD_ID" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -370,6 +379,7 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
@@ -385,18 +395,20 @@ Key fields to check on success:
 - `output.data.expiresIn`: 1800 seconds (30 minutes); the ticket can be consumed only once.
 - `output.data.encryptedWorldId` must match the `WORLD_ID` used to request the ticket.
 
-The client enters through the SDK using its temporary key and `TRAVEL_TICKET`. For Adventure 1.0, omit the duration and check the server-configured default (usually 60 seconds). Test the configured tiers (usually 60, 90, and 120 seconds) and one value outside them. The current contract rejects that value with `400004`, and older deployments can return `400000`. Run the table below on a deployment that supports Adventure 2.0. The public demo routes `mode=1` to its configured production Adventure App ID. Obtain a fresh ticket for each independent successful entry, and end that Travel before the next case. Refreshing the temporary key by itself does not require another ticket.
+Use the temporary key, `TRAVEL_TICKET` and `happyoyster-1.5-adventure` for client entry and check `version="wanderV3"`. These cases require 1.5 access. End each successful Travel and obtain a new ticket before the next case. Refreshing the temporary key alone does not require a new ticket. Test the 60, 90 and 120 second tiers separately on a 1.0 world.
 
 | Case | Expected result |
 | --- | --- |
 | Omit `resolution` or request `720p` at world creation, then enter without a resolution parameter | `output.data.resolution` is `480p` or `720p` respectively, and `output.data.model` identifies the bound model. Check actual `width` and `height` when available and accept null dimensions |
-| Omit `maxExperienceTimeSec`, or pass the integers `60`, `125`, and `180` in separate entries | `output.data.maxExperienceTimeSec` is `60`, `60`, `125`, and `180` respectively |
-| Send the string `"125"` or the fraction `60.5`, then test integers `59` and `181` | Invalid types return `400003`; out-of-range integers return `400004`. An out-of-range request leaves the ticket unused. Retry that ticket with `125` and verify successful entry. |
+| Omit `maxExperienceTimeSec`, or pass the integers `60`, `125`, and `600` in separate entries | `output.data.maxExperienceTimeSec` is `60`, `60`, `125`, and `600` respectively |
+| Send the string `"125"` or the fraction `60.5`, then test integers `59` and `601` | Invalid types return `400003`; out-of-range integers return `400004`. An out-of-range request leaves the ticket unused. Retry that ticket with `125` and verify successful entry. |
 | Try `1080p`, or use a test world with incompatible stored data | Invalid resolution at creation returns `400000`. At entry, incompatible artifacts return `409001` and an invalid stored tier returns `409002`. To switch models, create a new world and exchange its ID for a ticket |
-| With text enabled, resubmit the same text with surrounding whitespace while generation is active in the same Travel and session | Both submissions return `accepted=true` with a single original row in `userInstructions[]`. A queued-only instruction is outside this window. `EXECUTED` confirms publication, `DEPRECATED` includes replacement or cancellation before publication, and `UNKNOWN` calls for continued polling |
+| Resubmit the same text with surrounding whitespace during queuing, processing or cooldown in one session | Both requests can return `accepted=true` with a single record in `userInstructions[]`. Check the instruction status and keep polling on `UNKNOWN` |
 | Test fixtures with an unavailable text processor or an enqueue failure | Submission fails with `output.code=500002` or `500003` respectively |
 
 See the [client OpenAPI reference](./openapi-client-api.md) for the entry, text submission, and polling endpoints.
+
+Query test resources across the 1.0 and 1.5 routes. Expect `403001` for a world and `404000` for a Travel.
 
 ### 5.1 Optional: Full ScriptList Update (Server-Side)
 
@@ -453,8 +465,10 @@ GET /server-api/worlds
 Example:
 
 ```bash
-curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE"
-curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
+curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL"
 ```
 
 Query parameters:
@@ -478,7 +492,8 @@ Main fields in `items[]`:
 - `name`
 - `status`
 - `mode`
-- `model` identifies the creation model for this item. Match `items[].model` to the creation record for its `encryptedWorldId`. Include worlds created with different models and verify pagination.
+- Query world lists separately for 1.0 and 1.5. Check pagination and verify that each `items[].model` matches the selected version.
+- For both lists, keep the mode fixed and test a matching model header and query, query only, a conflicting header, and repeated query parameters with different models. The last two must return `PARAM_INVALID` locally. Use `curl -i` to check that 1.5 proxy responses, including creation and ticket exchange, include `X-Happy-Oyster-Model: happyoyster-1.5-adventure`. This header must be absent for 1.0 and local validation errors.
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -497,9 +512,11 @@ GET /server-api/travels
 Example:
 
 ```bash
-curl -sS 'http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20' \
+curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&model=$WORLD_MODEL" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -541,6 +558,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/travels/artifacts?encryptedTravelId=$TRAVEL_ID" \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
@@ -579,6 +597,7 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds/delete' \
+  -H "X-Happy-Oyster-Model: $WORLD_MODEL" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"

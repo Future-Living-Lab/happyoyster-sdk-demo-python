@@ -77,11 +77,21 @@ POST /server-api/worlds
 
 The ticket is valid for 30 minutes and can be consumed only once. Refreshing an expired temporary API Key does not require exchanging for a new ticket.
 
-## Adventure session duration
+## Adventure models and session duration
 
-The client can set `maxExperienceTimeSec` when entering a world. For Adventure 1.0, the server configures both the default duration (usually 60 seconds) and the allowed durations (usually 60, 90, and 120 seconds). Adventure 2.0 defaults to 60 seconds and accepts any JSON integer from 60 through 180 seconds, including 125. Read `output.data.model` and `output.data.maxExperienceTimeSec` in the entry response for the model and duration granted to that session.
+Mode 1 defaults to `happyoyster-1.0-adventure`. To use 1.5, set `"model":"happyoyster-1.5-adventure"` in the `POST /server-api/worlds` body. Send both headers below on every request for creation, world queries, ticket exchange, history, artifacts and deletion. The demo strips both before forwarding. Use the same model in the client SDK. Versions 1.0 and 1.5 isolate their resources, so create a new world when switching models.
 
-The Android device test covered the 19 Adventure 2.0 controls. A separate Singapore staging API test confirmed a 125-second grant and a normal end. See the [test checklist](docs/en/test-checklist.md) for the shared trial route result and outstanding production and scene checks.
+The world and Travel lists also accept a `model` query parameter. The header, query and creation body must agree when supplied. For 1.5 the response header `X-Happy-Oyster-Model` confirms the selected route. Check `output.code` for the business result.
+
+```bash
+curl 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1' \
+  -H 'X-Happy-Oyster-Mode: 1' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.5-adventure'
+```
+
+The client can set `maxExperienceTimeSec` when entering a world. For Adventure 1.0, the server configures both the default duration (usually 60 seconds) and the allowed durations (usually 60, 90, and 120 seconds). Adventure 1.5 defaults to 60 seconds and accepts any JSON integer from 60 through 600 seconds, including 125. Read `output.data.model` and `output.data.maxExperienceTimeSec` in the entry response for the model and duration granted to that session.
+
+See the [integration test checklist](./docs/en/test-checklist.md).
 
 ## Call Boundary
 
@@ -108,7 +118,7 @@ This demo assumes one user and one main API Key; it does not implement login, us
 
 This demo only goes through the Bailian app gateway, matching the real third-party integration path.
 
-`BAILIAN_API_HOST` comes from the "API Host" field on the API Key page of the Bailian console, e.g. `llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com`. This demo selects the fixed online App ID by mode (`1=adventure`, `2=directing`, `3=acting`) and builds `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`. Only production App IDs are supported. Set `mode` in World creation/list requests and `X-Happy-Oyster-Mode: 1|2|3` for follow-up requests.
+Use the bare API Host from the Bailian console as `BAILIAN_API_HOST`. The demo selects a production App ID by mode and model to build `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`. Supply `mode` on creation and listing and `X-Happy-Oyster-Mode: 1|2|3` on follow-up requests.
 
 `DASHSCOPE_API_KEY` must be a main API Key for management and server-only endpoints. Client SDK runtime endpoints that support temporary Keys must use the temporary Key instead. If a temporary API Key is used to call an endpoint that requires the main API Key, the server returns `403003 MAIN_API_KEY_REQUIRED`.
 

@@ -7,11 +7,13 @@ TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 
 
-def send_body(handler, status_code, body, content_type=TEXT_CONTENT_TYPE):
+def send_body(handler, status_code, body, content_type=TEXT_CONTENT_TYPE, *, headers=None):
     data = body.encode("utf-8") if isinstance(body, str) else bytes(body or b"")
     handler.send_response(status_code)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(data)))
+    for name, value in (headers or {}).items():
+        handler.send_header(name, value)
     handler.end_headers()
     handler.wfile.write(data)
 

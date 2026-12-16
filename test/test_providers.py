@@ -24,7 +24,7 @@ class BailianProviderTest(unittest.TestCase):
                     "x-ho-uid": "must-not-forward",
                 },
                 body=body,
-                mode=2,
+                model="happyoyster-1.0-directing",
             ),
             config=test_config(),
             fetch_impl=fetch,

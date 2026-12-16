@@ -29,6 +29,8 @@ def copy_forwardable_headers(headers):
             continue
         if _is_internal_gateway_header(lower_name):
             continue
+        if lower_name in ("x-happy-oyster-mode", "x-happy-oyster-model"):
+            continue
         if lower_name in result:
             result[lower_name] = f"{result[lower_name]}, {value}"
         else:

@@ -77,11 +77,21 @@ POST /server-api/worlds
 
 ticket 有效期为 30 分钟且只能消费一次。临时 API Key 过期刷新时，无需重新换取 ticket。
 
-## Adventure 体验时长
+## Adventure 模型与本局时长
 
-客户端可在入场时传入 `maxExperienceTimeSec`。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 2.0 默认 60 秒，支持 60 到 180 秒之间的任意 JSON 整数（含端点），例如 125 秒。从入场响应的 `output.data.model` 和 `output.data.maxExperienceTimeSec` 读取本局实际模型与获准时长。
+`mode=1` 默认使用 `happyoyster-1.0-adventure`。接入 1.5 时，请在 `POST /server-api/worlds` 的请求体中指定 `"model":"happyoyster-1.5-adventure"`。从创建到查询世界、换票、历史、产物和删除，每次请求都带上下面两个请求头。Demo 会在转发前移除这两个头。客户端 SDK 也须使用相同的模型。1.0 和 1.5 资源相互隔离，切换模型时须新建世界。
 
-Android 真机测试覆盖了 Adventure 2.0 的 19 个按键。独立的新加坡预发接口测试确认获准 125 秒，并正常结束会话。共享试用入口的真机结果、正式账号和实景效果的待验项见[测试清单](test-checklist.md)。
+世界和体验列表还可使用查询参数 `model`。模型头、查询参数和创建请求体中提供的模型必须一致。1.5 代理响应中的 `X-Happy-Oyster-Model` 仅确认 Demo 选择的入口，业务结果以 `output.code` 为准。
+
+```bash
+curl 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1' \
+  -H 'X-Happy-Oyster-Mode: 1' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.5-adventure'
+```
+
+客户端可在入场时传入 `maxExperienceTimeSec`。Adventure 1.0 的默认时长和可用档位均由服务端配置，默认时长通常为 60 秒，常见档位为 60、90、120 秒。Adventure 1.5 默认 60 秒，支持 60 到 600 秒之间的任意 JSON 整数（含端点），例如 125 秒。从入场响应的 `output.data.model` 和 `output.data.maxExperienceTimeSec` 读取本局实际模型与获准时长。
+
+详见[联调测试清单](./test-checklist.md)。
 
 ## 调用边界
 
@@ -108,7 +118,7 @@ Android 真机测试覆盖了 Adventure 2.0 的 19 个按键。独立的新加�
 
 本 demo 只走百炼 app 网关，和真实三方接入路径保持一致。
 
-`BAILIAN_API_HOST` 可以从百炼控制台 API Key 页的“API Host”获取，例如 `llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com`。本 demo 按模式选择固定线上 App ID（`1=adventure`、`2=directing`、`3=acting`），拼接 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。只支持正式版 App ID。创建/列举世界时传 `mode`；后续请求传 `X-Happy-Oyster-Mode: 1|2|3`。
+从百炼控制台 API Key 页复制裸域名作为 `BAILIAN_API_HOST`。Demo 按模式和模型选择正式 App ID，拼接 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。创建和列表可传 `mode`，后续请求带上 `X-Happy-Oyster-Mode: 1|2|3`。
 
 管理类和仅服务端接口中的 `DASHSCOPE_API_KEY` 必须使用主 API Key。支持临时 Key 的客户端 SDK 运行态接口应使用临时 Key。如果使用临时 API Key 调用只允许主 API Key 的接口，服务端会返回 `403003 MAIN_API_KEY_REQUIRED`。
 
