@@ -12,6 +12,7 @@ def send_body(handler, status_code, body, content_type=TEXT_CONTENT_TYPE, *, hea
     handler.send_response(status_code)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "no-store")
     for name, value in (headers or {}).items():
         handler.send_header(name, value)
     handler.end_headers()

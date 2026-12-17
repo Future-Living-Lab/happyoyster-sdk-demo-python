@@ -22,7 +22,7 @@ def _parse_json_body(raw_body):
 
 
 def _pick_expire_in_seconds(url, body):
-    query_value = parse_qs(url.query).get("expire_in_seconds", [None])[0]
+    query_value = parse_qs(url.query, keep_blank_values=True).get("expire_in_seconds", [None])[0]
     if query_value is not None:
         return query_value
     if body.get("expire_in_seconds") is not None:

@@ -21,7 +21,7 @@ API Host 必须与同一账号、同一地域的 API Key 配套使用，否则�
 启动前设置百炼 API Host 和主 API Key。所有支持的环境变量见根目录 `.env.example`；demo 不会自动读取 `.env` 文件：
 
 ```bash
-export BAILIAN_API_HOST='llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com'
+export BAILIAN_API_HOST='your-api-host.maas.aliyuncs.com'
 export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
@@ -40,7 +40,9 @@ http://127.0.0.1:3000
 PORT=3100 python3 server.py
 ```
 
-手机真机自测时，监听所有网卡，并用电脑 Wi-Fi IP 访问：
+Android Debug 版建议保留默认的本机监听地址。手机开启 USB 调试并连接电脑后，执行 `adb reverse tcp:3000 tcp:3000`，网关地址填 `http://127.0.0.1:3000/server-api`。Release 版需要 HTTPS 网关。
+
+如需通过 Wi-Fi 测试，仅在隔离的可信网络中使用以下配置。监听 `0.0.0.0` 后，能访问该端口的其他设备也可以申请临时密钥。
 
 ```bash
 HOST=0.0.0.0 python3 server.py
@@ -60,7 +62,7 @@ http://192.168.1.23:3100/server-api
 验证服务端接口：
 
 ```bash
-curl 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
 ```
 
 除 `POST /server-api/temp-api-key` 的正常响应外，业务响应都透传百炼 app 网关包装，读取 `output.code` 判断业务成败，读取 `output.data` 获取业务数据。

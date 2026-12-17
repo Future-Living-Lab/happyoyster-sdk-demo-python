@@ -12,25 +12,17 @@ def normalize_expire_in_seconds(value):
     if value is None or value == "":
         return None
 
-    if isinstance(value, bool):
-        raise ValueError(_EXPIRE_ERROR)
-    if isinstance(value, int):
-        parsed = value
-    elif isinstance(value, float):
-        if not value.is_integer():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        digits = value.lstrip("0")
+        if not 1 <= len(digits) <= 4:
             raise ValueError(_EXPIRE_ERROR)
-        parsed = int(value)
-    elif isinstance(value, str):
-        try:
-            parsed = int(value)
-        except ValueError:
-            raise ValueError(_EXPIRE_ERROR) from None
-    else:
-        raise ValueError(_EXPIRE_ERROR)
+        value = int(digits)
+    elif isinstance(value, float) and value.is_integer():
+        value = int(value)
 
-    if not 1 <= parsed <= 1800:
+    if type(value) is not int or not 1 <= value <= 1800:
         raise ValueError(_EXPIRE_ERROR)
-    return parsed
+    return value
 
 
 def _create_token_search(expire_in_seconds):

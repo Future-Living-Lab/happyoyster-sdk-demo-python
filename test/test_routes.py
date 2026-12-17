@@ -1,5 +1,6 @@
 import json
 import unittest
+from http.client import HTTPConnection
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -208,6 +209,7 @@ class RoutesTest(unittest.TestCase):
                     body=json.dumps(body).encode() if body else None,
                 )
                 self.assertEqual(json.loads(response), {"code": 0})
+                self.assertEqual(response_headers.get("Cache-Control"), "no-store")
                 self.assertEqual(response_headers.get("X-Happy-Oyster-Model"), model)
                 call = fetch.last_call
                 self.assertEqual(call["body"], json.dumps(body).encode() if body else None)
@@ -265,6 +267,41 @@ class RoutesTest(unittest.TestCase):
         _, data = http_request(f"{base_url}/server-api/travels?mode=1&model={model}")
         self.assertEqual(json.loads(data)["output"]["code"], "PARAM_INVALID")
         self.assertEqual(fetch.calls, [])
+
+    def test_repeated_routing_headers_must_agree(self):
+        fetch = RecordingFetch(response=json_response({"output": {"code": 0}}))
+        base_url = self.start_server(fetch)
+        model = "happyoyster-1.5-adventure"
+        for mode, app, expected in (
+            ("1", model, 0),
+            ("2", model, "PARAM_INVALID"),
+            ("1", "other", "PARAM_INVALID"),
+        ):
+            conn = HTTPConnection(base_url.removeprefix("http://"), timeout=5)
+            try:
+                conn.putrequest("GET", "/server-api/worlds")
+                conn.putheader("X-Happy-Oyster-Mode", "1")
+                conn.putheader("X-Happy-Oyster-Mode", mode)
+                conn.putheader("X-Happy-Oyster-Model", model)
+                conn.putheader("X-Happy-Oyster-Model", app)
+                conn.endheaders()
+                self.assertEqual(json.loads(conn.getresponse().read())["output"]["code"], expected)
+            finally:
+                conn.close()
+        self.assertEqual(len(fetch.calls), 1)
+
+    def test_invalid_creation_payloads_reach_upstream_unchanged_only_with_a_valid_route(self):
+        fetch = RecordingFetch(response=json_response({"output": {"code": 400000}}))
+        url = self.start_server(fetch) + "/server-api/worlds"
+        for body in (b"{", b"{}", b"[]"):
+            _, missing = http_request(url, method="POST", body=body)
+            self.assertEqual(json.loads(missing)["output"]["code"], "PARAM_INVALID")
+            _, routed = http_request(
+                url, method="POST", body=body, headers={"X-Happy-Oyster-Mode": "1"}
+            )
+            self.assertEqual(json.loads(routed)["output"]["code"], 400000)
+            self.assertEqual([call["body"] for call in fetch.calls], [body])
+            fetch.calls.clear()
 
     def test_adventure_creation_accepts_the_exact_model_without_a_mode(self):
         model = "happyoyster-1.5-adventure"
@@ -477,9 +514,10 @@ class RoutesTest(unittest.TestCase):
         )
         base_url = self.start_server(fetch)
 
-        status, body = http_request(
+        status, body, headers = http_request_with_headers(
             f"{base_url}/server-api/temp-api-key?expire_in_seconds=1800", method="POST"
         )
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
 
         self.assertEqual(status, 200)
         self.assertEqual(
@@ -493,39 +531,37 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(call["headers"]["authorization"], "Bearer sk-test")
         self.assertIsNone(call["body"])
 
-    def test_temp_api_key_rejects_invalid_ttl(self):
+    def test_temp_api_key_rejects_invalid_ttl_types_and_non_decimal_strings(self):
         fetch = RecordingFetch(error=AssertionError("invalid ttl must not call upstream"))
-        base_url = self.start_server(fetch)
-
-        status, body = http_request(
-            f"{base_url}/server-api/temp-api-key",
-            method="POST",
-            body=json.dumps({"expireInSeconds": 1801}).encode("utf-8"),
-            headers={"content-type": "application/json"},
-        )
-
-        self.assertEqual(status, 200)
-        self.assert_gateway_error(
-            body, "PARAM_INVALID", "expire_in_seconds must be an integer between 1 and 1800"
-        )
+        url = self.start_server(fetch) + "/server-api/temp-api-key"
+        for value in (0, 1801, True, [60], {}, "0x3c", "6e1", "6_0", "60.5"):
+            with self.subTest(value=value):
+                status, body = http_request(
+                    url, method="POST", body=json.dumps({"expireInSeconds": value}).encode()
+                )
+                self.assertEqual(status, 200)
+                self.assert_gateway_error(
+                    body, "PARAM_INVALID", "expire_in_seconds must be an integer between 1 and 1800"
+                )
         self.assertEqual(fetch.calls, [])
 
-    def test_temp_api_key_rejects_boolean_ttl(self):
-        fetch = RecordingFetch(error=AssertionError("invalid ttl must not call upstream"))
+    def test_temp_api_key_ttl_uses_the_first_query_value_before_the_body(self):
+        fetch = RecordingFetch(response=json_response({}))
         base_url = self.start_server(fetch)
-
-        status, body = http_request(
-            f"{base_url}/server-api/temp-api-key",
-            method="POST",
-            body=json.dumps({"expireInSeconds": True}).encode("utf-8"),
-            headers={"content-type": "application/json"},
-        )
-
-        self.assertEqual(status, 200)
-        self.assert_gateway_error(
-            body, "PARAM_INVALID", "expire_in_seconds must be an integer between 1 and 1800"
-        )
-        self.assertEqual(fetch.calls, [])
+        for query, value, expected in (
+            ("", "060", "?expire_in_seconds=60"),
+            ("", None, ""),
+            ("?expire_in_seconds=", 30, ""),
+            ("?expire_in_seconds=1&expire_in_seconds=60", 30, "?expire_in_seconds=1"),
+        ):
+            with self.subTest(query=query, value=value):
+                _, body = http_request(
+                    f"{base_url}/server-api/temp-api-key{query}",
+                    method="POST",
+                    body=json.dumps({"expire_in_seconds": value}).encode(),
+                )
+                self.assertEqual(json.loads(body), {})
+                self.assertEqual(fetch.last_call["url"], f"https://example.test/api/v1/tokens{expected}")
 
     def test_temp_api_key_rejects_non_object_json_body(self):
         fetch = RecordingFetch(

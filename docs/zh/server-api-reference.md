@@ -22,7 +22,7 @@ http://127.0.0.1:3000
 本地调试调用 demo 接口时，客户端不需要传 `Authorization`。启动 Python demo 前必须配置百炼 API Host 和主 API Key：
 
 ```bash
-export BAILIAN_API_HOST='llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com'
+export BAILIAN_API_HOST='your-api-host.maas.aliyuncs.com'
 export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
@@ -34,6 +34,8 @@ python3 server.py
 所有代理接口都可用 `X-Happy-Oyster-Mode: 1|2|3` 指定模式。`POST /server-api/worlds` 也可在请求体中指定 `mode`，`GET /server-api/worlds` 也可在查询参数中指定 `mode`。其他代理请求（包括 `GET /server-api/travels`）必须携带模式头。签发临时 API Key 无需指定模式。
 
 创建漫游世界时建议传入 `"model":"happyoyster-1.5-adventure"`。仅此创建请求可由该模型名推断 `mode=1`。世界列表和体验列表支持可选查询参数 `model`。客户端可省略 `X-Happy-Oyster-Model` 请求头。Demo 校验模式和所有模型值的一致性，转发前移除两个路由头。缺少必要模式、未知模型或参数冲突时，本地返回 `PARAM_INVALID`。
+
+Directing 和 Acting 的应用入口由 `mode` 确定。响应中的 `model` 可以为 `null` 或省略。创建和查询时建议省略可选的 `model`，客户端 SDK 仍使用该模式对应的应用入口。
 
 经 Adventure 1.5 入口代理的响应会带上 `X-Happy-Oyster-Model: happyoyster-1.5-adventure`。该响应头由 Demo 根据已校验的路由生成，仅确认入口，业务结果仍需检查 `output.code`。不会透传上游的同名响应头，其他模型和本地校验错误不带此头。若请求 1.5 时记录缺少 `model` 且响应头也未确认 1.5，客户端应停止操作。
 
@@ -77,7 +79,9 @@ API Host 必须与同一账号、同一地域的 API Key 配套使用，否则�
 }
 ```
 
-本地错误统一返回 HTTP `200`，`output.code` 为字符串，`output.message` 带 `[happyoyster-sdk-demo-python]` 前缀；上游响应保持原样。
+本地错误统一返回 HTTP `200`，`output.code` 为字符串，`output.message` 带 `[happyoyster-sdk-demo-python]` 前缀。
+
+代理业务请求时，Demo 仅转发客户端的 `Accept`、`Content-Type`、`Content-Encoding` 和 `User-Agent`，使用服务端密钥请求上游。Demo 响应均带 `Cache-Control: no-store`。遇到上游重定向时，Demo 返回本地错误 `UPSTREAM_ERROR`，避免将凭证或请求体发往其他地址。
 
 ### 1.4 通用枚举
 
@@ -153,7 +157,7 @@ World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求�
 | `expire_in_seconds` | integer | 否   | TTL 秒数，范围 `1..1800`       |
 | `expireInSeconds`   | integer | 否   | `expire_in_seconds` 的驼峰别名 |
 
-Query 和 Body 同时存在时，优先使用 Query。
+优先取 Query 中第一个 `expire_in_seconds` 值，即使它是空字符串。JSON 请求体可传 1 至 1800 的整数或仅由 ASCII 数字组成的十进制字符串。省略、JSON `null` 或空字符串使用上游默认时长。非法值返回 `PARAM_INVALID`。
 
 正常响应不包 `output`：
 
@@ -223,7 +227,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `encryptedWorldId` | string      | 加密世界 ID，后续查询和换凭证使用 |
 | `status`           | string      | `generating` / `ready` / `failed` |
 | `firstFrame`       | string/null | 首帧图地址                        |
-| `model` | string | 世界受理创建时绑定的模型。账号须已开通该模型 |
+| `model` | string/null | 世界受理创建时绑定的模型。账号须已开通该模型 |
 
 ### 3. 查询构建状态
 
@@ -244,7 +248,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `encryptedWorldId` | string       | 加密世界 ID                                |
 | `status`           | string       | `generating` / `ready` / `failed`          |
 | `firstFrame`       | string/null  | 首帧图地址                                 |
-| `model` | string | 创建时绑定的世界模型，构建中、完成和失败时保持一致 |
+| `model` | string/null | 创建时绑定的世界模型，构建中、完成和失败时保持一致 |
 | `width`、`height` | integer/null | Adventure 1.5 已取得的实际像素尺寸；未知时为 `null` |
 | `name`             | string/null  | 世界名称，通常 `ready` 后返回              |
 | `mode`             | integer/null | `1=adventure`，`2=directing`，`3=acting`，通常 `ready` 后返回 |
@@ -269,7 +273,7 @@ ScriptList 完整 schema：`synopsis`（创建必填，最长 2000）、`videoTi
 | `name`             | string      | 世界名称                    |
 | `status`           | string      | 世界状态                    |
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
-| `model` | string | 世界创建时绑定的模型 |
+| `model` | string/null | 世界创建时绑定的模型 |
 | `prompt`           | string/null | 创建时的主题描述            |
 | `creationModel` | string | 漫游固定为 `simple`。Directing 还可返回 `scriptlist` |
 | `previewUrl`       | string/null | 世界预览地址                |
@@ -309,7 +313,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `expiresIn`        | integer | 有效期秒数：1800（30 分钟） |
 | `encryptedWorldId` | string  | 加密世界 ID                                                     |
 
-换票请求沿用 `encryptedWorldId`，本局模型在进房时返回。ticket 只能消费一次；客户端刷新临时 API Key 时无需重新换 ticket。开始体验后若在 `noStreamAutoEndTimeoutSec` 秒内未收到推流，应调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+换票请求沿用 `encryptedWorldId`。Adventure 1.5 在进房时返回本局模型。ticket 只能消费一次；客户端刷新临时 API Key 时无需重新换 ticket。开始体验后若在 `noStreamAutoEndTimeoutSec` 秒内未收到推流，应调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
 
 ### 6. 查询世界列表
 
@@ -344,7 +348,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `name`             | string      | 世界名称                    |
 | `status`           | string      | 世界状态                    |
 | `mode`             | integer     | `1=adventure`，`2=directing`，`3=acting`       |
-| `model` | string | 此条记录对应世界的创建模型 |
+| `model` | string/null | 此条记录对应世界的创建模型 |
 | `perspective`      | string/null | `first_person` / `third_person` |
 | `creationModel` | string | 漫游固定为 `simple`。Directing 还可返回 `scriptlist` |
 | `uploadMode`       | string/null | `first_frame`（历史记录可能为 `scenario_role`） |
@@ -391,7 +395,7 @@ ScriptList 世界的 `prompt` 固定为 `null`，创建时持久化的完整剧�
 | `status`            | string       | Travel 状态           |
 | `mode`              | integer      | `1=adventure`，`2=directing`，`3=acting` |
 | `encryptedWorldId`  | string       | 加密世界 ID           |
-| `model` | string | Adventure 1.5 记录对应的体验模型 |
+| `model` | string/null | Adventure 1.5 记录对应的体验模型 |
 | `durationSec`       | integer/null | 时长秒数              |
 | `createdAt`         | string       | 创建时间              |
 | `endedAt`           | string/null  | 结束时间              |

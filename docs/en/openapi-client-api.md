@@ -132,7 +132,7 @@ After the server issues them, the SDK passes them through as-is and must not fab
 | World status    | `generating` / `ready` / `failed`                       |
 | Travel status    | `init` / `pending` / `running` / `completed` / `failed` |
 
-Note: in the latest OpenAPI DTOs, `mode` is a numeric type code. Creation, list filtering, and responses all use `1 / 2` for `mode`; do not pass the string values `adventure / directing`.
+Use numeric `mode` values `1`, `2` or `3` in creation requests, list filters and responses.
 
 ### 4.4 Error Codes (output.code, numeric)
 
@@ -200,7 +200,7 @@ Use the HTTP `User-Agent` header for world management and omit `userAgent` from 
 Untrusted clients such as browsers and mobile apps must not hold the main API Key. The third-party server uses the main `DASHSCOPE_API_KEY` to call the Bailian token endpoint to generate a temporary API Key, and then returns it to the client:
 
 ```text
-POST https://llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=1800
+POST https://your-api-host.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=1800
 Authorization: Bearer ${DASHSCOPE_API_KEY}
 ```
 
@@ -265,6 +265,8 @@ All "response data fields" below are located inside `output.data`.
 
 Use `happyoyster-1.5-adventure` throughout Adventure creation, listing, details, ticket exchange, the client SDK and Travel history.
 
+For Directing and Acting, use the app ID for the selected mode. We recommend omitting the optional `model` parameter when creating worlds or querying lists. World and Travel responses may omit `model` or return `null`. Keep using the same app ID for subsequent requests.
+
 `POST /openapi/v1/worlds`, main Key required.
 
 `async=false` waits synchronously for the build to complete, up to 120 seconds; after a timeout it degrades and returns `generating`. For third-party web main flows, using the default asynchronous mode and polling the build status is recommended.
@@ -323,7 +325,7 @@ Complete ScriptList schema and constraints:
 
 Parameter errors use the OpenAPI business envelope consistently. Invalid parameters or enums, a `Content-Type` other than `application/json`, malformed JSON, image objects that pass both `url` and `base64`, empty or undecodable base64, image size / pixel / ratio violations, and invalid non-HTTP(S) image URLs all return HTTP `200` with `output.code=400000`; do not expect the legacy HTTP `400` / `415` behavior.
 
-Response data includes `encryptedWorldId`, `status`, `firstFrame` and `model`. The bound model stays fixed during the build. Bailian checks account access.
+Response data includes `encryptedWorldId`, `status` and `firstFrame`. Adventure 1.5 also returns `model`, which stays fixed during the build. Bailian checks account access.
 
 ### 2. World List
 
@@ -338,7 +340,7 @@ Query: `page`, `pageSize`, `status`, `mode`, `model`. The 1.5 endpoint accepts o
 
 Response data: `items[]` + `pagination`.
 
-`items[]` fields: `encryptedWorldId`, `name`, `status`, `mode`, `model`, `previewUrl`, `createdAt`, `perspective`, `creationModel`, `uploadMode`. Each item reports its own creation model.
+`items[]` fields: `encryptedWorldId`, `name`, `status`, `mode`, `model`, `previewUrl`, `createdAt`, `perspective`, `creationModel`, `uploadMode`. For Adventure 1.5, `model` identifies the model bound at creation.
 
 ### 3. Query Build Status
 
@@ -346,7 +348,7 @@ Response data: `items[]` + `pagination`.
 
 Query: `encryptedWorldId` required.
 
-Response data: `encryptedWorldId`, `status`, `firstFrame`, `model`, `name` (ready only), `mode` (ready only). The creation model stays the same while the build is pending and after it succeeds or fails. Adventure 1.5 also returns nullable `data.width` and `data.height` in pixels once the actual dimensions are available.
+Response data: `encryptedWorldId`, `status`, `firstFrame`, `model`, `name` (ready only), `mode` (ready only). For Adventure 1.5, the creation model stays the same while the build is pending and after it succeeds or fails. Adventure 1.5 also returns nullable `data.width` and `data.height` in pixels once the actual dimensions are available.
 
 ### 4. World Detail
 
@@ -370,7 +372,7 @@ Response data: `encryptedWorldId`, `deleted`.
 
 Issues a one-time credential for a world that is already ready. If the world is not ready, `403002` is returned.
 
-Body: `encryptedWorldId` required. Authentication relies solely on the gateway AK header; `signature` is no longer passed. The entry response provides the session’s `model`.
+Body: `encryptedWorldId` required. Authentication relies solely on the gateway AK header; `signature` is no longer passed. The Adventure 1.5 entry response provides the session’s `model`.
 
 Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The ticket can be consumed only once; refreshing the temporary API Key does not require a new ticket.
 
@@ -382,7 +384,7 @@ Authenticate with the temporary API Key and pass `ticket` in the body; both are 
 
 Enter with a `ticket`. Adventure 1.5 accepts any JSON integer `maxExperienceTimeSec` from 60 through 600 seconds and defaults to 60. Non-integers return `400003`. Out-of-range integers such as 59 or 601 return `400004`. Correct the request and retry with the same valid ticket.
 
-Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration. Treat fields omitted by an older service as unknown.
+Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration and may omit `model` or return `null`.
 
 Adventure 1.5 entry returns `version="wanderV3"`. Pause, resume, rewind and script updates are unavailable. Adventure 1.5 clients select session capabilities from `output.data.model`. Entry uses the world’s bound model. Incompatible artifacts yield `409001` and the world retains its original binding. `data.resolution` inherits the world’s creation setting. An invalid stored setting returns `409002`. Actual pixel dimensions in `data.width` and `data.height` can be `null`. For example, a `720p` world entered with 125 seconds returns `resolution="720p"` and `maxExperienceTimeSec=125`.
 

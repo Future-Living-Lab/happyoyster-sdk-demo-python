@@ -6,6 +6,16 @@ from dataclasses import dataclass
 from typing import Optional
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the service credential and request body on the configured endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 class UpstreamRequestError(Exception):
     """Raised when an upstream request does not receive an HTTP response, such as network failures or timeouts."""
 
@@ -24,7 +34,7 @@ class UpstreamResponse:
 def default_fetch(url, *, method, headers, body, timeout_ms):
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(request, timeout=timeout_ms / 1000) as response:
+        with _OPENER.open(request, timeout=timeout_ms / 1000) as response:
             return UpstreamResponse(
                 status_code=response.status,
                 body=response.read(),
@@ -33,6 +43,8 @@ def default_fetch(url, *, method, headers, body, timeout_ms):
     except urllib.error.HTTPError as error:
         # 4xx / 5xx are valid upstream responses and are passed through unchanged.
         with error:
+            if error.code in (301, 302, 303, 307, 308) and "location" in error.headers:
+                raise
             return UpstreamResponse(
                 status_code=error.code,
                 body=error.read(),

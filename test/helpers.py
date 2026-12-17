@@ -71,7 +71,7 @@ def start_test_server(fetch_impl, logger=None):
             config=test_config(), fetch_impl=fetch_impl, logger=logger or SilentLogger()
         ),
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     return server, base_url

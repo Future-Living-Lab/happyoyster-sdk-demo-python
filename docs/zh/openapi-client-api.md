@@ -132,7 +132,7 @@ World ID / Travel ID 对外为加密串：
 | 世界状态    | `generating` / `ready` / `failed`                       |
 | Travel 状态    | `init` / `pending` / `running` / `completed` / `failed` |
 
-注意：最新 OpenAPI DTO 中 `mode` 为数值类型码。创建、列表过滤和响应里的 `mode` 都使用 `1 / 2`，不要传字符串形式的 `adventure / directing`。
+注意：最新 OpenAPI DTO 中 `mode` 为数值类型码。创建、列表过滤和响应里的 `mode` 都使用 `1 / 2 / 3`，不要传字符串形式。
 
 ### 4.4 错误码（output.code，数值）
 
@@ -200,7 +200,7 @@ World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求�
 浏览器、移动 App 等不可信客户端不要持有主 API Key。三方服务端用主 `DASHSCOPE_API_KEY` 调百炼 token 接口生成临时 API Key，再返回给客户端：
 
 ```text
-POST https://llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=1800
+POST https://your-api-host.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=1800
 Authorization: Bearer ${DASHSCOPE_API_KEY}
 ```
 
@@ -265,6 +265,8 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_second
 
 漫游使用 `happyoyster-1.5-adventure`。需在世界创建、列表、详情、换票、客户端 SDK 和体验历史中保持同一应用入口。
 
+Directing 和 Acting 使用各自模式的 App ID。建议在创建和列表查询时省略可选的 `model`。世界和体验响应中的 `model` 可以为 `null` 或省略，后续请求继续使用原 App ID。
+
 `POST /openapi/v1/worlds`，需主 Key。
 
 `async=false` 会同步等待构建完成，最长 120 秒；超时后降级返回 `generating`。三方服务端主链路建议使用默认异步，并轮询构建状态。
@@ -323,7 +325,7 @@ ScriptList 完整 schema 和约束：
 
 本接口的参数错误统一使用 OpenAPI 业务信封：参数或枚举非法、`Content-Type` 不是 `application/json`、畸形 JSON、图片对象同时传 `url` 与 `base64`、base64 为空或无法解码、图片超出大小/像素/比例限制、URL 非合法 HTTP(S) 图片地址等，均返回 HTTP `200` 且 `output.code=400000`；不要按旧行为期待 HTTP `400` / `415`。
 
-响应 data 包含 `encryptedWorldId`、`status`、`firstFrame`、`model`。创建请求受理后，模型在整个构建过程中保持不变。使用资格由百炼校验。
+响应 data 包含 `encryptedWorldId`、`status` 和 `firstFrame`。Adventure 1.5 还返回 `model`，在整个构建过程中保持不变。使用资格由百炼校验。
 
 ### 2. 世界列表
 
@@ -338,7 +340,7 @@ Query：`page`、`pageSize`、`status`、`mode`、`model`。在 1.5 入口，`mo
 
 响应 data：`items[]` + `pagination`。
 
-`items[]` 字段：`encryptedWorldId`、`name`、`status`、`mode`、`model`、`previewUrl`、`createdAt`、`perspective`、`creationModel`、`uploadMode`。每条记录返回各自的创建模型。
+`items[]` 字段：`encryptedWorldId`、`name`、`status`、`mode`、`model`、`previewUrl`、`createdAt`、`perspective`、`creationModel`、`uploadMode`。Adventure 1.5 记录中的 `model` 为创建时绑定的模型。
 
 ### 3. 查构建状态
 
@@ -346,7 +348,7 @@ Query：`page`、`pageSize`、`status`、`mode`、`model`。在 1.5 入口，`mo
 
 Query：`encryptedWorldId` 必填。
 
-响应 data：`encryptedWorldId`、`status`、`firstFrame`、`model`、`name`（仅 ready）、`mode`（仅 ready）。构建中、成功和失败时均返回创建时绑定的模型。 Adventure 1.5 的 `data.width`、`data.height` 是可空的实际像素尺寸，服务端已取得尺寸时才有值。
+响应 data：`encryptedWorldId`、`status`、`firstFrame`、`model`、`name`（仅 ready）、`mode`（仅 ready）。Adventure 1.5 在构建中、成功和失败时均返回创建时绑定的模型。其实际像素尺寸 `data.width` 和 `data.height` 在服务端取得尺寸前可为 `null`。
 
 ### 4. 世界详情
 
@@ -370,7 +372,7 @@ Body：`encryptedWorldId` 必填。
 
 为已 ready 的世界签发一次性凭证。世界非 ready 返回 `403002`。
 
-Body：`encryptedWorldId` 必填。鉴权仅依赖网关 AK Header，不再传 `signature`。本局 `model` 在进房时返回。
+Body：`encryptedWorldId` 必填。鉴权仅依赖网关 AK Header，不再传 `signature`。Adventure 1.5 在进房时返回本局 `model`。
 
 响应 data：`ticket`、`expiresIn=1800`（30 分钟）、`encryptedWorldId`。ticket 只能消费一次；刷新临时 API Key 无需重新换 ticket。
 
@@ -382,7 +384,7 @@ Body：`encryptedWorldId` 必填。鉴权仅依赖网关 AK Header，不再传 `
 
 客户端使用 `ticket` 进房。Adventure 1.5 的 `maxExperienceTimeSec` 支持 60–600 秒的任意 JSON 整数，默认 60 秒。非整数返回 `400003`，越界整数（如 59、601）返回 `400004`，修正后可用同一有效票据重试。
 
-响应 data：`encryptedTravelId`、`encryptedWorldId`、`mode`、`model`、`creationModel`、`playUrl`（当前通常为 `null`）、`firstFrame`、`rtcConfig`、`version`、`noStreamAutoEndTimeoutSec`、`maxExperienceTimeSec`。`model` 是服务端为本局 Travel 确定的模型。`maxExperienceTimeSec` 是本局获准的 Adventure 总秒数，Directing 和 Acting 无此时长。兼容缺少这些字段的响应时，将缺省值视为未知。
+响应 data：`encryptedTravelId`、`encryptedWorldId`、`mode`、`model`、`creationModel`、`playUrl`（当前通常为 `null`）、`firstFrame`、`rtcConfig`、`version`、`noStreamAutoEndTimeoutSec`、`maxExperienceTimeSec`。`model` 是服务端为本局 Travel 确定的模型。`maxExperienceTimeSec` 是本局获准的 Adventure 总秒数，Directing 和 Acting 无此时长，`model` 可为 `null` 或省略。
 
 Adventure 1.5 进房返回 `version="wanderV3"`，不支持暂停、恢复、回溯或更新脚本。Adventure 1.5 客户端从 `output.data.model` 确定本局能力。服务端使用世界创建时绑定的模型。产物不兼容时返回 `409001`，保留原世界及其模型。`data.resolution` 继承世界创建时的档位，无效档位返回 `409002`。实际像素尺寸 `data.width`、`data.height` 可为 `null`。例如世界为 `720p`，请求 125 秒时，成功响应应包含 `resolution="720p"` 和 `maxExperienceTimeSec=125`。
 

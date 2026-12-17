@@ -21,7 +21,7 @@ The project has no runtime dependencies and uses only the Python standard librar
 Set the Bailian API Host and main API Key before starting. See `.env.example` for all supported variables; the demo does not read `.env` files automatically:
 
 ```bash
-export BAILIAN_API_HOST='llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com'
+export BAILIAN_API_HOST='your-api-host.maas.aliyuncs.com'
 export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
@@ -40,7 +40,9 @@ Switch the local port via `PORT`:
 PORT=3100 python3 server.py
 ```
 
-For testing on a real mobile device, listen on all interfaces and use your computer's Wi-Fi IP:
+For the Android Debug build, keep the default local binding. Connect the device over USB with debugging enabled, run `adb reverse tcp:3000 tcp:3000` and set the gateway URL to `http://127.0.0.1:3000/server-api`. Release builds require an HTTPS gateway.
+
+For Wi-Fi testing, use the following settings only on an isolated, trusted network. Binding to `0.0.0.0` allows other devices that can reach this port to request temporary keys.
 
 ```bash
 HOST=0.0.0.0 python3 server.py
@@ -60,7 +62,7 @@ The phone talks directly to the Python demo on your computer; no proxy needs to 
 Verify the server API:
 
 ```bash
-curl 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
 ```
 
 Except for the normal response of `POST /server-api/temp-api-key`, business responses pass through the Bailian app gateway wrapper: read `output.code` to determine business success and `output.data` for the business payload.

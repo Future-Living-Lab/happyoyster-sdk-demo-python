@@ -1,7 +1,7 @@
 # Happy Oyster Python Demo API Test Checklist
 
 
-This document verifies the `/server-api/*` endpoints exposed by `happyoyster-sdk-demo-python`. The main flow is "create world -> wait for build -> issue a temporary API Key (`token`) and exchange a one-time Travel ticket -> query server-side records -> clean up resources".
+This document verifies the `/server-api/*` endpoints exposed by `happyoyster-sdk-demo-python`. Issue a temporary API Key (`token`), create a world, and wait for it to be ready. Request a one-time Travel ticket for that world. Enter with the temporary key and ticket, end the Travel, check the records and artifacts, then clean up.
 
 The single source of truth for the endpoint list, request parameters, and response fields is [`server-api-reference.md`](server-api-reference.md). The numbered sections give the recommended test order, curl commands, and fields to observe in your deployment.
 
@@ -12,7 +12,7 @@ These curl commands target a local integration testing environment. For producti
 Before starting, you must configure the Bailian API Host and the main API Key:
 
 ```bash
-export BAILIAN_API_HOST='llm-<your-workspace-id>.cn-beijing.maas.aliyuncs.com'
+export BAILIAN_API_HOST='your-api-host.maas.aliyuncs.com'
 export DASHSCOPE_API_KEY='sk-...'
 python3 server.py
 ```
@@ -43,7 +43,9 @@ The corresponding access address changes to:
 http://127.0.0.1:3100
 ```
 
-When testing on a real mobile device, listen on all network interfaces instead:
+For the Android Debug build, keep the default local binding. Connect the device over USB with debugging enabled, run `adb reverse tcp:3000 tcp:3000` and set the gateway URL to `http://127.0.0.1:3000/server-api`. Release builds require an HTTPS gateway.
+
+For Wi-Fi testing, use the following settings only on an isolated, trusted network. Binding to `0.0.0.0` allows other devices that can reach this port to request temporary keys.
 
 ```bash
 HOST=0.0.0.0 python3 server.py
@@ -70,7 +72,9 @@ http://192.168.1.23:3100/server-api
 
 This is the phone accessing the computer's Python demo directly; no proxy needs to be configured in the phone's Wi-Fi settings. A proxy tool is only needed when you want to forward the online domain the App originally accesses to the computer for packet capture or a local service. If the address is not reachable, check the macOS firewall, that both devices are on the same LAN, and guest network isolation.
 
-World creation and list requests read `mode` from the body/query. For follow-up requests, send `X-Happy-Oyster-Mode: 1|2|3` matching the World mode.
+No mode is required to issue a temporary API Key. These examples set `mode` in the world creation body and the world list query. For other endpoints, send `X-Happy-Oyster-Mode: 1|2|3` with the current world’s mode.
+
+Use `curl -i` to check response headers. Adventure 1.5 proxy responses, including creation and ticket exchange, must include `X-Happy-Oyster-Model: happyoyster-1.5-adventure`. This confirms routing only. Check `output.code` for business success. Other modes and local validation errors omit the header.
 
 Common response conventions:
 
@@ -87,8 +91,6 @@ During testing it is recommended to record these variables:
 
 ```bash
 WORLD_ID='fill in encryptedWorldId after creating a world'
-WORLD_MODE=2  # Use the mode from world creation: 1 for Adventure, 2 for Directing, 3 for Acting.
-WORLD_MODEL=happyoyster-1.0-directing  # Match the creation request. For Acting use happyoyster-1.0-acting.
 TRAVEL_TICKET='fill in ticket after getting the Travel ticket'
 TRAVEL_ID='fill in encryptedTravelId once a client-side Travel exists'
 ```
@@ -161,7 +163,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key' \
 
 ### 2. Create a World
 
-When to call: the starting point of the tests. For the main server-side flow it is recommended to use `async=true` or omit `async`.
+After testing the temporary API Key, create a world with `async=true` or omit `async`.
 
 Endpoint:
 
@@ -169,12 +171,14 @@ Endpoint:
 POST /server-api/worlds
 ```
 
+Run one creation example in the same shell you will use for the remaining steps. For Adventure 1.5, choose either URL or Base64 input. `WORLD_MODE` selects the request mode for the demo. `WORLD_MODEL` selects the app for the client SDK. When switching worlds, update both variables and `WORLD_ID` together.
+
 Directing example:
 
 ```bash
 WORLD_MODE=2
 WORLD_MODEL=happyoyster-1.0-directing
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+curl -sS -i -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": 2,
@@ -186,16 +190,14 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Save the returned `encryptedWorldId` as `WORLD_ID`. Keep `WORLD_MODE` and `WORLD_MODEL` aligned with the world. Use the mode header for follow-up requests. Both lists accept an optional `model` filter.
-
-Adventure 1.5 first_frame example:
+Adventure 1.5 first frame (URL)
 
 `https://cdn.example.com/*.jpg` is a placeholder resource URL and will fail if copied as-is. For integration testing, replace it with a real, publicly accessible image URL in the expected format.
 
 ```bash
 WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+curl -sS -i -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -213,26 +215,34 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Adventure 1.5 first_frame base64 example:
+Adventure 1.5 first frame (Base64)
+
+Set `IMAGE_PATH` to a local landscape image. `curl` reads the JSON body from standard input so that the Base64 string can exceed the command-line argument size limit.
 
 ```bash
-IMAGE_BASE64="$(base64 -i your-image.png | tr -d '\n')"
 WORLD_MODE=1
 WORLD_MODEL=happyoyster-1.5-adventure
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
-  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
-  -H 'Content-Type: application/json' \
-  -d "{
-    \"mode\": 1,
-    \"model\": \"$WORLD_MODEL\",
-    \"async\": true,
-    \"prompt\": \"Rainy neon street at night\",
-    \"perspective\": \"first_person\",
-    \"uploadMode\": \"first_frame\",
-    \"firstFrameImage\": {
-      \"base64\": \"$IMAGE_BASE64\"
-    }
-  }"
+IMAGE_PATH='your-image.png'
+if [ -f "$IMAGE_PATH" ] && [ -s "$IMAGE_PATH" ] && [ -r "$IMAGE_PATH" ]; then
+  curl -sS -i -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+    -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
+    -H 'Content-Type: application/json' \
+    --data-binary @- <<JSON
+{
+  "mode": $WORLD_MODE,
+  "model": "$WORLD_MODEL",
+  "async": true,
+  "prompt": "Rainy neon street at night",
+  "perspective": "first_person",
+  "uploadMode": "first_frame",
+  "firstFrameImage": {
+    "base64": "$(base64 < "$IMAGE_PATH" | tr -d '\r\n')"
+  }
+}
+JSON
+else
+  printf 'Image missing, empty or unreadable: %s\n' "$IMAGE_PATH" >&2
+fi
 ```
 
 Acting first_frame example (portrait image by default):
@@ -242,7 +252,7 @@ Acting first_frame example (portrait image by default):
 ```bash
 WORLD_MODE=3
 WORLD_MODEL=happyoyster-1.0-acting
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
+curl -sS -i -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": 3,
@@ -275,7 +285,7 @@ Key fields to check on success:
 - `output.data.encryptedWorldId`: save as `WORLD_ID`.
 - `output.data.status`: usually `generating`, but may also be `ready` directly.
 - `output.data.firstFrame`: first-frame information.
-- Check that `output.data.model` matches the current mode. Record it for subsequent world queries.
+- For Adventure 1.5, verify that `output.data.model` matches `WORLD_MODEL`. Directing and Acting responses may omit `model` or return `null`. Keep using the `WORLD_MODE` and `WORLD_MODEL` set in the example for subsequent requests.
 
 Next step: poll the build status with `WORLD_ID`.
 
@@ -305,7 +315,7 @@ Key fields to check on success:
 - `output.data.status`: `generating` / `ready` / `failed`.
 - `output.data.name`: usually only has a value after `ready`.
 - `output.data.mode`: usually only has a value after `ready`.
-- Compare `output.data.model` with the model recorded at creation in generating, ready, and failed fixtures.
+- For Adventure 1.5, verify that `output.data.model` matches the creation record while the world is building and after the build succeeds or fails.
 - For a world with known dimensions, compare `output.data.width` and `output.data.height` with the actual pixels. Check an unknown-dimensions fixture too. The fields can be `null` or absent from older responses.
 - `output.data.firstFrame`: first-frame information.
 
@@ -341,7 +351,7 @@ Key fields to check on success:
 - `output.data.prompt`
 - `output.data.previewUrl`
 - `output.data.creationModel`
-- Verify that `output.data.model` matches the creation record.
+- For Adventure 1.5, verify that `output.data.model` matches the creation record.
 - `output.data.eventStyle`
 - `output.data.perspective`
 - `output.data.uploadMode`
@@ -374,7 +384,7 @@ POST /server-api/travel-credential
 Example:
 
 ```bash
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
+curl -sS -i -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
@@ -390,7 +400,9 @@ Key fields to check on success:
 - `output.data.expiresIn`: 1800 seconds (30 minutes); the ticket can be consumed only once.
 - `output.data.encryptedWorldId` must match the `WORLD_ID` used to request the ticket.
 
-Use the temporary key, `TRAVEL_TICKET` and `happyoyster-1.5-adventure` for client entry and check `version="wanderV3"`. These cases require 1.5 access. End each successful Travel and obtain a new ticket before the next case. Refreshing the temporary key alone does not require a new ticket.
+Initialize the client with the temporary API Key from step 1 and the current `WORLD_MODEL`. Enter with `TRAVEL_TICKET` and save `output.data.encryptedTravelId` as `TRAVEL_ID`. Refreshing the temporary key alone does not require a new ticket.
+
+The cases below require Adventure 1.5 access and a world with `WORLD_MODE=1`. On entry, verify that `output.data.model` is `happyoyster-1.5-adventure` and `output.data.version` is `wanderV3`. End each successful Travel and obtain a new ticket before the next case.
 
 | Case | Expected result |
 | --- | --- |
@@ -458,8 +470,10 @@ GET /server-api/worlds
 Example:
 
 ```bash
-curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL"
-curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
+curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE"
+if [ "$WORLD_MODE" = 1 ]; then
+  curl -sS -i "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE&model=$WORLD_MODEL"
+fi
 ```
 
 Query parameters:
@@ -468,6 +482,7 @@ Query parameters:
 - `pageSize`: optional, defaults to `20`, maximum `100`.
 - `status`: optional, `ready` / `failed` / `generating`.
 - `mode`: selects the app; required when `X-Happy-Oyster-Mode` is absent. `1=adventure`, `2=directing`, `3=acting`.
+- `model` is optional. Pass `happyoyster-1.5-adventure` only when testing the Adventure 1.5 model filter.
 
 Key fields to check on success:
 
@@ -483,8 +498,7 @@ Main fields in `items[]`:
 - `name`
 - `status`
 - `mode`
-- Check world list pagination and verify that each Adventure `items[].model` is `happyoyster-1.5-adventure`.
-- For both lists, compare requests with and without the matching `model` filter. Mismatched or conflicting values must return `PARAM_INVALID` locally. Use `curl -i` to confirm `X-Happy-Oyster-Model: happyoyster-1.5-adventure` on Adventure proxy responses, including creation and ticket exchange. Other modes and local validation errors omit it.
+- `model` (required only for Adventure 1.5)
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -503,10 +517,12 @@ GET /server-api/travels
 Example:
 
 ```bash
-curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&model=$WORLD_MODEL" \
+curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20" \
   -H "X-Happy-Oyster-Mode: $WORLD_MODE"
-curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
-  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
+if [ "$WORLD_MODE" = 1 ]; then
+  curl -sS -i "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&model=$WORLD_MODEL" \
+    -H "X-Happy-Oyster-Mode: $WORLD_MODE"
+fi
 ```
 
 Query parameters:
@@ -515,6 +531,7 @@ Query parameters:
 - `pageSize`: optional.
 - `status`: optional, e.g. `running` / `completed` / `failed`.
 - `encryptedWorldId`: optional, used to query Travels under a specific world.
+- `model` is optional. Pass `happyoyster-1.5-adventure` only when testing the Adventure 1.5 model filter.
 
 Key fields to check on success:
 
@@ -526,10 +543,13 @@ Main fields in `items[]`:
 - `encryptedTravelId`: save as `TRAVEL_ID`, used to query artifacts.
 - `status`
 - `mode`
+- `model` (required only for Adventure 1.5)
 - `encryptedWorldId`
 - `durationSec`
 - `createdAt`
 - `endedAt`
+
+Check pagination on both lists. For Adventure 1.5, compare results with and without the `model` filter and verify that each record reports `happyoyster-1.5-adventure` in `items[].model`. Mismatched or conflicting model values must return `PARAM_INVALID` locally.
 
 Next step: query the artifacts after the Travel completes.
 
