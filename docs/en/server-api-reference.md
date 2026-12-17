@@ -134,7 +134,7 @@ Adventure 1.5 supports `POST /openapi/v1/travels/instruct` during playback. `acc
 
 See the [client OpenAPI reference](./openapi-client-api.md) for model mismatches, duration validation, duplicate text submissions, and publication states.
 
-Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.2 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
+Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 
 ## 3. Endpoint Details
 

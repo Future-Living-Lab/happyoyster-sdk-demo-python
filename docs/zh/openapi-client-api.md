@@ -193,7 +193,7 @@ World ID / Travel ID 对外为加密串：
 
 ### 4.7 客户端标识
 
-World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
+World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.3 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 
 ### 4.8 临时 API Key 签发（三方服务端接口）
 
@@ -488,7 +488,7 @@ Query：`encryptedTravelId` 必填。
 1. Query 参数为驼峰。后端读取 `pageSize`、`encryptedWorldId` 等；百炼原样透传 query，`page_size` 等下划线写法会被忽略或走默认值。
 2. `mode` 是数值类型码，`1=adventure`、`2=directing`、`3=acting`。创建、列表过滤和响应都用数值，勿传旧版字符串。
 3. 客户端开始体验后要以 `noStreamAutoEndTimeoutSec` 为上限监控推流状态；超时未见推流态（如 `PUSHING`）时调用 `/openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
-4. World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
+4. World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.3 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 5. 部分服务端链路耗时头不会透传到 SDK，例如 `X-WorldModel-Request-Received-At-Ms` 与 `X-WorldModel-Request-Completed-At-Ms`。
 6. SDK 侧耗时看网关自带头：`req-arrive-time`、`resp-start-time`、`req-cost-time`、`x-envoy-upstream-service-time`。
 

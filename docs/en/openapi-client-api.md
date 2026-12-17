@@ -193,7 +193,7 @@ Management and server-only endpoints require the main API Key. SDK runtime endpo
 
 ### 4.7 Client Identification
 
-Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.2 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
+Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 
 ### 4.8 Temporary API Key Issuance (third-party server endpoint)
 
@@ -488,7 +488,7 @@ Response data: `encryptedTravelId`, `composeStatus`, `video`.
 1. Query parameters are camelCase. The backend reads `pageSize`, `encryptedWorldId`, etc.; Bailian passes the query through as-is, so snake_case forms such as `page_size` are ignored or fall back to defaults.
 2. `mode` is a numeric type code, `1=adventure`, `2=directing`, `3=acting`. Creation, list filtering, and responses all use the numeric value; do not pass the legacy strings.
 3. After starting the Travel, the client must monitor the stream status with `noStreamAutoEndTimeoutSec` as the upper bound; if no streaming state (e.g. `PUSHING`) is observed within the timeout, call `/openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
-4. Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.2 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
+4. Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 5. Some server-side latency headers are not passed through to the SDK, for example `X-WorldModel-Request-Received-At-Ms` and `X-WorldModel-Request-Completed-At-Ms`.
 6. On the SDK side, use the gateway's built-in headers for latency: `req-arrive-time`, `resp-start-time`, `req-cost-time`, `x-envoy-upstream-service-time`.
 

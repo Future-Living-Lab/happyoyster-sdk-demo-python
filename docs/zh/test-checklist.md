@@ -83,7 +83,7 @@ http://192.168.1.23:3100/server-api
 - 业务数据：读取 `output.data`。
 - 若返回顶层字符串 `code`，按代理或网关层错误处理。
 - `mode` 使用数值：`1=adventure`，`2=directing`，`3=acting`，不要传字符串。
-- World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
+- World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.3 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 - 当前 demo 按单用户 / 单主 API Key 场景演示，不做业务用户隔离。
 - 百炼网关注入 workspace 时，World / Travel 按 `uid + workspace` 隔离；跨 workspace 的 World 断言 `403001`，Travel 断言 `404000`。不要自行构造 `x-dashscope-*` / `X-Ho-*` Header。
 

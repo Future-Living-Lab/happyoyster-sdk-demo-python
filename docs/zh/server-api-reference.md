@@ -134,7 +134,7 @@ Adventure 1.5 运行中可调用 `POST /openapi/v1/travels/instruct`。`accepted
 
 有关模型不兼容、时长校验、同文重复提交以及指令发布状态，请参阅[客户端 OpenAPI 文档](./openapi-client-api.md)。
 
-World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.2 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
+World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.3 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 
 ## 三、接口详情
 

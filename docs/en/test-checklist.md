@@ -83,7 +83,7 @@ Common response conventions:
 - Business data: read `output.data`.
 - If a top-level string `code` is returned, treat it as a proxy or gateway-layer error.
 - `mode` uses numeric values: `1=adventure`, `2=directing`, `3=acting`; do not pass strings.
-- Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.2 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
+- Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 - The current demo demonstrates a single-user / single main API Key scenario and does not implement business-level user isolation.
 - When Bailian injects a workspace, Worlds and Travels are isolated by `uid + workspace`. Assert `403001` for a cross-workspace World and `404000` for a cross-workspace Travel. Do not construct `x-dashscope-*` / `X-Ho-*` headers yourself.
 
