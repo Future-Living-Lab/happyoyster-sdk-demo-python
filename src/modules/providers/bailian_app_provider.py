@@ -24,7 +24,7 @@ def _build_headers(proxy_request, config):
 def call_bailian_app(proxy_request, *, config, fetch_impl=None):
     return fetch_upstream(
         origin=config.bailian_api_origin,
-        path=f"/api/v2/apps/{proxy_request.model}{proxy_request.path}",
+        path=f"/api/v2/apps/{proxy_request.app_id}{proxy_request.path}",
         search=proxy_request.search,
         method=proxy_request.method,
         headers=_build_headers(proxy_request, config),

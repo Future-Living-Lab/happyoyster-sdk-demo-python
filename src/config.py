@@ -8,11 +8,12 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 3000
 DEFAULT_REQUEST_TIMEOUT_MS = 130_000
 
-MODEL_BY_MODE = {
-    1: "happyoyster-1.5-adventure",
-    2: "happyoyster-1.0-directing",
-    3: "happyoyster-1.0-acting",
-}
+ALLOWED_APP_IDS = frozenset({
+    "happyoyster-1.0-adventure",
+    "happyoyster-1.5-adventure",
+    "happyoyster-1.0-directing",
+    "happyoyster-1.0-acting",
+})
 
 API_HOST_PATTERN = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"

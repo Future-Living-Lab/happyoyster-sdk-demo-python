@@ -59,10 +59,11 @@ http://192.168.1.23:3100/server-api
 
 The phone talks directly to the Python demo on your computer; no proxy needs to be configured in the phone's Wi-Fi settings. See [`test-checklist.md`](docs/en/test-checklist.md) for the full self-test procedure.
 
-Verify the server API:
+The following example selects a Bailian App using `X-Happy-Oyster-Model`, a custom request header defined by this demo. Neither the Bailian OpenAPI nor the client SDK requires this header. You can choose your own routing scheme as long as you use the same App ID for world creation, queries, ticket exchange and SDK entry.
 
 ```bash
-curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.5-adventure'
 ```
 
 Except for the normal response of `POST /server-api/temp-api-key`, business responses pass through the Bailian app gateway wrapper: read `output.code` to determine business success and `output.data` for the business payload.
@@ -79,15 +80,16 @@ POST /server-api/worlds
 
 The ticket is valid for 30 minutes and can be consumed only once. Refreshing an expired temporary API Key does not require exchanging for a new ticket.
 
-## Adventure 1.5 and session duration
+## Choose an Adventure version
 
-Adventure uses `happyoyster-1.5-adventure`. Create a world with `mode=1` and the matching `model`. Send `X-Happy-Oyster-Mode: 1` on follow-up queries, ticket exchange and deletion. Configure the client SDK with the same model. Both world and Travel lists accept a `model` filter.
+When using this demo, send `X-Happy-Oyster-Model` with `happyoyster-1.0-adventure` or `happyoyster-1.5-adventure` on every proxy request. This example lists Adventure 1.0 worlds.
 
 ```bash
-curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.0-adventure'
 ```
 
-The Adventure response header `X-Happy-Oyster-Model: happyoyster-1.5-adventure` confirms the app used by the demo. Check `output.code` for the business result. Clients can request any integer `maxExperienceTimeSec` from 60 through 600 seconds at entry. The default is 60 seconds. Read the granted duration and model from the entry response.
+The demo echoes the App ID used in the upstream path in the response header of the same name so you can verify the route. Check `output.code` for the business result.
 
 See the [integration test checklist](./docs/en/test-checklist.md).
 
@@ -116,7 +118,7 @@ This demo assumes one user and one main API Key; it does not implement login, us
 
 This demo only goes through the Bailian app gateway, matching the real third-party integration path.
 
-Use the bare API Host from the Bailian console as `BAILIAN_API_HOST`. The demo selects a production App ID by mode to build `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`. Supply `mode` on creation and listing and `X-Happy-Oyster-Mode: 1|2|3` on follow-up requests.
+Use the bare API Host from the Bailian console as `BAILIAN_API_HOST`. The demo builds `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` from the selected App ID and strips the routing header before forwarding.
 
 `DASHSCOPE_API_KEY` must be a main API Key for management and server-only endpoints. Client SDK runtime endpoints that support temporary Keys must use the temporary Key instead. If a temporary API Key is used to call an endpoint that requires the main API Key, the server returns `403003 MAIN_API_KEY_REQUIRED`.
 
@@ -124,11 +126,11 @@ The Bailian app gateway wraps open-API business responses as `{ request_id, outp
 
 ## API Documents
 
-| Document                                                     | Purpose                                                                                                       |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [`server-api-reference.md`](docs/en/server-api-reference.md) | Must-read. `/server-api/*` contract: endpoint list, when to call, params, responses                           |
-| [`test-checklist.md`](docs/en/test-checklist.md)             | For integration testing. Step-by-step tests in recommended order with copy-paste curl                        |
-| [`openapi-client-api.md`](docs/en/openapi-client-api.md)     | Reference. SDK runtime and upstream `/openapi/v1/**` contract; not the default entry point of the Python demo |
+| Document                                                        | Purpose                                                                                             |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`server-api-reference.md`](docs/en/server-api-reference.md) | Server endpoints, corresponding Bailian paths, authentication, and request and response fields |
+| [`test-checklist.md`](docs/en/test-checklist.md)                | For integration testing. Step-by-step tests in recommended order with copy-paste curl              |
+| [`openapi-client-api.md`](docs/en/openapi-client-api.md) | Client SDK reference for Travel runtime endpoints, capabilities, and error codes |
 
 ## Architecture
 

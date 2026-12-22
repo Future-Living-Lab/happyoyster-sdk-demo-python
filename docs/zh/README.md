@@ -59,10 +59,11 @@ http://192.168.1.23:3100/server-api
 
 这是手机直接访问电脑上的 Python demo，不需要在手机 Wi-Fi 设置里配置代理。更完整的自测步骤见 [`test-checklist.md`](test-checklist.md)。
 
-验证服务端接口：
+以下示例使用本 Demo 自定义的请求头 `X-Happy-Oyster-Model` 选择百炼 App。百炼 OpenAPI 和客户端 SDK 均不要求此头。接入方可以自行设计路由方式，只需确保同一世界的创建、查询、换票和 SDK 进房使用同一个 App ID。
 
 ```bash
-curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.5-adventure'
 ```
 
 除 `POST /server-api/temp-api-key` 的正常响应外，业务响应都透传百炼 app 网关包装，读取 `output.code` 判断业务成败，读取 `output.data` 获取业务数据。
@@ -79,15 +80,16 @@ POST /server-api/worlds
 
 ticket 有效期为 30 分钟且只能消费一次。临时 API Key 过期刷新时，无需重新换取 ticket。
 
-## Adventure 1.5 与本局时长
+## 选择 Adventure 版本
 
-漫游固定使用 `happyoyster-1.5-adventure`。创建世界时传入 `mode=1` 和对应的 `model`，后续查询、换票和删除使用 `X-Happy-Oyster-Mode: 1`。客户端 SDK 使用同一模型。世界和体验列表可附带 `model` 筛选。
+调用本 Demo 时，每次代理请求使用 `X-Happy-Oyster-Model` 指定 `happyoyster-1.0-adventure` 或 `happyoyster-1.5-adventure`。以下示例查询 Adventure 1.0 的世界列表。
 
 ```bash
-curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model=happyoyster-1.5-adventure'
+curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10' \
+  -H 'X-Happy-Oyster-Model: happyoyster-1.0-adventure'
 ```
 
-漫游响应头 `X-Happy-Oyster-Model: happyoyster-1.5-adventure` 确认 Demo 选择的应用，业务结果以 `output.code` 为准。客户端进房时可设置 `maxExperienceTimeSec`，支持 60–600 秒的任意整数，默认 60 秒。以入场回包的 `model` 和 `maxExperienceTimeSec` 确认本局模型与获准时长。
+Demo 在同名响应头中回显上游路径使用的 App ID，供核对路由。业务结果以 `output.code` 为准。
 
 详见[联调测试清单](./test-checklist.md)。
 
@@ -116,7 +118,7 @@ curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model
 
 本 demo 只走百炼 app 网关，和真实三方接入路径保持一致。
 
-从百炼控制台 API Key 页复制裸域名作为 `BAILIAN_API_HOST`。Demo 按模式选择正式 App ID，拼接 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`。创建和列表可传 `mode`，后续请求带上 `X-Happy-Oyster-Mode: 1|2|3`。
+从百炼控制台 API Key 页复制裸域名作为 `BAILIAN_API_HOST`。Demo 用所选 App ID 拼接 `https://{BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`，转发前移除路由头。
 
 管理类和仅服务端接口中的 `DASHSCOPE_API_KEY` 必须使用主 API Key。支持临时 Key 的客户端 SDK 运行态接口应使用临时 Key。如果使用临时 API Key 调用只允许主 API Key 的接口，服务端会返回 `403003 MAIN_API_KEY_REQUIRED`。
 
@@ -126,9 +128,9 @@ curl -i 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=1&model
 
 | 文档                                                           | 用途                                                             |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [`server-api-reference.md`](server-api-reference.md) | 必读。本 demo `/server-api/*` 接口契约：接口清单、调用时机、入参、出参 |
+| [`server-api-reference.md`](server-api-reference.md) | 服务端接口、百炼上游路径映射、鉴权及请求与响应字段 |
 | [`test-checklist.md`](test-checklist.md)             | 联调用。按推荐顺序逐项测试，并提供可复制 curl                    |
-| [`openapi-client-api.md`](openapi-client-api.md)     | 参考。SDK 运行态和上游 `/openapi/v1/**` 契约，不是 Python demo 默认接入入口 |
+| [`openapi-client-api.md`](openapi-client-api.md) | 客户端 SDK 的 Travel 运行态接口、能力限制和错误码 |
 
 ## 工程结构
 

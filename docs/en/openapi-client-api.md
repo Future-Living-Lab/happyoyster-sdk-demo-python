@@ -1,64 +1,35 @@
-# Happy Oyster OpenAPI / SDK Runtime Reference (via Bailian App Gateway)
+# Happy Oyster Client SDK Runtime Reference
 
+The client SDK calls Bailian’s Travel runtime endpoints to start a session, check its status, perform actions, and end the session. See the [server API reference](./server-api-reference.md) for world management, temporary keys, ticket exchange, script updates, Travel history, and artifacts.
 
-> This document is the SDK runtime and upstream open platform reference, covering the runtime endpoints derived from the Bailian API Host that are not wrapped by the Python demo. Third-party server developers who only integrate with this Python demo should read [`server-api-reference.md`](server-api-reference.md) first; for step-by-step testing see [`test-checklist.md`](test-checklist.md).
+## 1. Before entry
 
-This document targets SDK / client teams that need to call the Bailian app gateway directly, and describes the runtime contract of the Happy Oyster open APIs. It is not the default integration entry point of the Python demo; for the third-party server example paths, look only at `/server-api/*`.
+Once the world is ready, obtain a temporary API Key (`token`) and a single-use Travel `ticket` from your server. The SDK connects directly to Bailian using the same API Host and App ID used for ticket exchange. Keep the main API Key on the server.
 
-Already synchronized:
-
-- Happy Oyster open API request / response fields
-- Main API Key restrictions and `403003`
-- Bailian app gateway response wrapping, error code handling, and response header conventions
-- Travel auto-end when no stream is pushed, client stream status reporting, and `failCode`
-
-## 1. Call Chain
-
-```text
-SDK / client
-  -> Bailian app gateway (public network)
-  -> Happy Oyster open APIs
-```
-
-The SDK only calls the public business address of the Bailian app gateway. After authenticating, the Bailian gateway injects context headers such as the user identity; the open APIs return business data, and Bailian wraps the response in one more layer before returning it to the SDK.
+Request a new temporary key from your server when the current one expires. Refreshing the key does not require a new ticket. A consumed ticket cannot be used for another entry.
 
 ## 2. SDK Runtime Integration Info
 
 | Item                 | Value                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------- |
-| App ID | Adventure uses `happyoyster-1.5-adventure`, Directing uses `happyoyster-1.0-directing` and Acting uses `happyoyster-1.0-acting` |
 | API Host        | `${BAILIAN_API_HOST}`, the Bailian API Host (bare host, without scheme or path) |
-| Full URL example     | `https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds` |
-| Authentication             | `Authorization: Bearer ${API_KEY}`; use a temporary Key for supported SDK runtime endpoints and the main Key for management / server-only endpoints |
-
-Use `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`. For Adventure 1.5, use `happyoyster-1.5-adventure` for creation, queries, ticket exchange, the client SDK and artifacts. Your account needs access to the selected model.
+| App ID | Use the [App ID](./server-api-reference.md) your server selected for this world. |
+| Gateway URL | `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}` |
+| Authentication | `Authorization: Bearer ${token}` |
 
 The API Host must be used with an API Key from the same account and region; otherwise the gateway may return `AccessDenied` or `401`. API Keys are region-specific and cannot be used across regions.
 
-The client uses a temporary API Key (`token`) issued by the third-party server. The main `DASHSCOPE_API_KEY` remains server-side and must never be embedded in an App or Web client.
-
-The SDK does not need to pass the user identity. Bailian injects the following headers based on the API Key for the backend to read; callers must not construct these headers themselves:
-
-| Gateway-injected header                    | Backend purpose                                                               |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| `x-dashscope-uid`                  | User ID (primary account uid), used to identify the user and validate resource ownership                      |
-| `x-dashscope-workspace`            | Bailian workspace ID; when present, it combines with uid as the World / Travel isolation boundary |
-| `x-dashscope-inner-workspace-meta` | JSON containing `region`; `ap-southeast-1` means international, others such as `cn-beijing` mean domestic (China) |
-| `X-DashScope-Inner-Temp-Token`     | `true` indicates a temporary API Key, which affects the availability of some endpoints                            |
-
-The SDK must not (and cannot) send its own `x-dashscope-*` / `X-Ho-*` gateway-injected headers. This demo strips such headers passed in by callers and only sends the client-side app gateway request.
-
-The current Python demo does not implement a third-party business's own user system; it demonstrates a single-user / single main API Key scenario: no business user login, no user ID mapping, no tenant isolation, and no secondary resource ownership validation. For production integration, the third-party server must add its own user authentication and authorization logic on top of the demo, and then decide whether the current business user is allowed to create, query, or delete worlds, or exchange for credentials.
-
-When the gateway injects `x-dashscope-workspace`, the open platform isolates Worlds and Travels by `uid + workspace`. Cross-workspace World access usually returns `403001`, while cross-workspace Travel access usually returns `404000`. Callers must not construct the workspace header themselves. If the gateway does not inject it, the current service falls back to uid-only isolation for compatibility with existing traffic.
+Bailian derives the user and workspace from the temporary key. Omit the user ID and leave `x-dashscope-*` and `X-Ho-*` headers to the gateway.
 
 ## 3. Request / Response Wrapping Conventions
 
 ### 3.1 Request
 
-- Append the endpoint path to the model’s gateway URL. For example, `GET https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.5-adventure/openapi/v1/worlds`.
-- Query: passed through as-is, appended directly to the URL.
-- Body: for `POST` / `PUT` / `PATCH`, the JSON body is the business body; `GET` / `DELETE` have no body.
+Append the endpoint path to the gateway URL. For example, Adventure 1.5 uses `POST https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.5-adventure/openapi/v1/travels/enter-travel` for entry.
+
+Send a JSON body with POST requests. For GET requests, use camelCase query parameters such as `encryptedTravelId`.
+
+Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
 
 ### 3.2 Success Response (output wrapping)
 
@@ -105,6 +76,18 @@ Proxy / gateway error: the gateway did not get a response from the open API or t
 
 Handling advice: when `output.code` is a number, handle it as a business error code; when `code` is a string, handle it as a proxy / gateway layer error, typically with retries, circuit breaking, or alerting. When the backend returns non-JSON content, `output` may look like `{ "raw": "<text>" }`.
 
+```json
+{
+  "request_id": "...",
+  "code": "ServiceUnavailable",
+  "message": "<503> ServiceUnavailable: downstream unreachable: ..."
+}
+```
+
+### 3.4 Request timing
+
+Use the gateway response headers `req-arrive-time`, `resp-start-time`, `req-cost-time`, and `x-envoy-upstream-service-time` to inspect request timing.
+
 ## 4. Common Conventions
 
 ### 4.1 Business Envelope (inside output)
@@ -128,11 +111,8 @@ After the server issues them, the SDK passes them through as-is and must not fab
 
 | Enum        | Values                                                    |
 | ----------- | ------------------------------------------------------- |
-| mode type code | `1 = adventure`, `2 = directing`, `3 = acting`                               |
-| World status    | `generating` / `ready` / `failed`                       |
+| mode type code | `1 = adventure`, `2 = directing`, `3 = acting`                  |
 | Travel status    | `init` / `pending` / `running` / `completed` / `failed` |
-
-Use numeric `mode` values `1`, `2` or `3` in creation requests, list filters and responses.
 
 ### 4.4 Error Codes (output.code, numeric)
 
@@ -140,16 +120,17 @@ Use numeric `mode` values `1`, `2` or `3` in creation requests, list filters and
 | -------- | --------------------------- | ---------------------------------------------- |
 | `0`      | `SUCCESS`                   | Success                                           |
 | `400000` | `PARAM_INVALID`             | Generic invalid parameter                                   |
+| `400003` | `DURATION_NOT_INTEGER` | Invalid `maxExperienceTimeSec` type, such as a string or fractional number |
 | `404000` | `RESOURCE_NOT_FOUND`        | Resource not found, including some cases where the ID does not belong to the current account       |
 | `401010` | `TICKET_INVALID`            | Travel ticket is invalid or expired                   |
 | `401011` | `TICKET_USED`               | Travel ticket has already been used                       |
 | `403001` | `WORLD_NOT_OWNED`           | World does not belong to the current account                             |
 | `403002` | `WORLD_NOT_READY`           | World status is not READY; Travel cannot be started                     |
-| `403003` | `MAIN_API_KEY_REQUIRED`     | This endpoint only allows the main API Key; temporary Keys are not allowed |
 | `403004` | `CONTENT_MODERATION_REJECTED` | The input failed content moderation, or the Adventure 1.5 instruction did not pass the scene applicability check. |
-| `403005` | `CONTENT_COPYRIGHT_VIOLATION` | Input image violates copyright / IP                       |
 | `403006` | `INSTRUCT_NOT_ALLOWED`      | `creationModel=scriptlist` script worlds do not support sending instructions |
 | `409000` | `STATE_CONFLICT`            | Current resource state conflicts with the request                         |
+| `429001` | `SKU_CONCURRENCY_EXCEEDED` | The requested service specification has reached its concurrency limit |
+| `429002` | `PHYSICAL_CAPACITY_EXCEEDED` | No capacity is available. Retry later |
 | `500001` | `INFERENCE_ALLOCATE_FAILED` | Failed to allocate inference resources                               |
 | `500000` | `SYSTEM_ERROR`              | System error; service exceptions are wrapped by the OpenAPI into this code      |
 
@@ -157,9 +138,7 @@ Deployments supporting Adventure 1.5 also return the following business codes in
 
 | Business code | Condition |
 | --- | --- |
-| `400003` | Adventure 1.5 requires a JSON integer for `maxExperienceTimeSec` |
 | `400004` | Adventure 1.5 duration outside 60–600 seconds |
-| `400005` | An unversioned endpoint received an unknown or incompatible model. The dedicated 1.5 endpoint returns `400000` for a mismatch |
 | `409001` | Entry failed because the world artifacts do not match the bound model |
 | `409002` | Entry failed because the stored world resolution is invalid |
 | `429003` | Account concurrency limit reached for this model |
@@ -167,222 +146,38 @@ Deployments supporting Adventure 1.5 also return the following business codes in
 | `500002` | The text instruction processor was unavailable. Submission failed |
 | `500003` | The text instruction could not be queued. Submission failed |
 
-### 4.5 Pagination
+## 5. Runtime endpoints
 
-For list endpoints, `output.data` is:
+| # | Action | Method | Bailian path |
+| --- | --- | --- | --- |
+| 1 | Start Travel | POST | `/openapi/v1/travels/enter-travel` |
+| 2 | Query travel status | GET | `/openapi/v1/travels/status` |
+| 3 | Rewind | POST | `/openapi/v1/travels/rewind` |
+| 4 | Pause | POST | `/openapi/v1/travels/pause` |
+| 5 | Resume | POST | `/openapi/v1/travels/resume` |
+| 6 | End | POST | `/openapi/v1/travels/end` |
+| 7 | Send text instruction | POST | `/openapi/v1/travels/instruct` |
 
-```json
-{
-  "items": [],
-  "pagination": {
-    "page": 1,
-    "pageSize": 20,
-    "total": 0,
-    "hasMore": false
-  }
-}
-```
-
-### 4.6 Main API Key Restrictions
-
-Management and server-only endpoints require the main API Key. SDK runtime endpoints in the right column support temporary Keys; therefore `403003` must not be interpreted as applying to every runtime endpoint.
-
-| Main Key only                                                               | Both main Key and temporary Key allowed                                                      |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Create world, world list, world detail, delete world, get Travel ticket, travel list, query artifacts, update script | Query build status, start Travel, query status, rewind, pause, resume, end, send instruction |
-
-### 4.7 Client Identification
-
-Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
-
-### 4.8 Temporary API Key Issuance (third-party server endpoint)
-
-Untrusted clients such as browsers and mobile apps must not hold the main API Key. The third-party server uses the main `DASHSCOPE_API_KEY` to call the Bailian token endpoint to generate a temporary API Key, and then returns it to the client:
-
-```text
-POST https://your-api-host.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=1800
-Authorization: Bearer ${DASHSCOPE_API_KEY}
-```
-
-Bailian's default TTL is 60 seconds; the range of `expire_in_seconds` is `1..1800` seconds. Normal response:
-
-```json
-{
-  "token": "st-****",
-  "expires_at": 1744080369
-}
-```
-
-This Python demo provides a corresponding server endpoint:
-
-```bash
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/temp-api-key?expire_in_seconds=1800'
-```
-
-`expire_in_seconds` or `expireInSeconds` can also be passed via a JSON body. Temporary API Keys expire automatically and cannot be deleted early. Refreshing the temporary Key does not require exchanging for a new Travel ticket.
-
-## 5. Business Endpoint List
-
-Append the endpoint path (such as `/openapi/v1/worlds`) to `https://${BAILIAN_API_HOST}/api/v2/apps/{APP_ID}`.
-
-| #   | Endpoint             | Method | Path                                       | Main Key required |
-| --- | ---------------- | ------ | ------------------------------------------ | -------- |
-| 1   | Create world         | POST   | `/openapi/v1/worlds`                       | Yes       |
-| 2   | World list         | GET    | `/openapi/v1/worlds`                       | Yes       |
-| 3   | Query build status       | GET    | `/openapi/v1/worlds/build-status`          | No       |
-| 4   | World detail         | GET    | `/openapi/v1/worlds/detail`                | Yes       |
-| 5   | Delete world         | POST   | `/openapi/v1/worlds/delete`                | Yes       |
-| 6   | Get travel credential     | POST   | `/openapi/v1/worlds/get-travel-credential` | Yes       |
-| 7   | Start Travel         | POST   | `/openapi/v1/travels/enter-travel`         | No       |
-| 8   | Query travel status     | GET    | `/openapi/v1/travels/status`               | No       |
-| 9   | Rewind             | POST   | `/openapi/v1/travels/rewind`               | No       |
-| 10  | Pause             | POST   | `/openapi/v1/travels/pause`                | No       |
-| 11  | Resume             | POST   | `/openapi/v1/travels/resume`               | No       |
-| 12  | End             | POST   | `/openapi/v1/travels/end`                  | No       |
-| 13  | Send text instruction     | POST   | `/openapi/v1/travels/instruct`             | No       |
-| 14  | ScriptList full update | POST | `/openapi/v1/travels/update-script`        | Yes      |
-| 15  | Travel list         | GET    | `/openapi/v1/travels`                      | Yes       |
-| 16  | Query artifacts           | GET    | `/openapi/v1/travels/artifacts`            | Yes       |
-
-Typical call chain:
-
-```text
-Create world
-  -> Poll build status until ready
-  -> Issue temporary API Key + get one-time Travel ticket
-  -> Start Travel with both credentials
-  -> Poll status and report client stream status
-  -> Rewind / pause / resume / send instructions
-  -> End
-  -> Query artifacts
-```
+After entry, save the `encryptedTravelId` and poll for status. Use the actions available for the current model and session state. End the Travel when the user exits.
 
 ## 6. Endpoint Details
 
 All "response data fields" below are located inside `output.data`.
 
-### 1. Create World
-
-Use `happyoyster-1.5-adventure` throughout Adventure creation, listing, details, ticket exchange, the client SDK and Travel history.
-
-For Directing and Acting, use the app ID for the selected mode. We recommend omitting the optional `model` parameter when creating worlds or querying lists. World and Travel responses may omit `model` or return `null`. Keep using the same app ID for subsequent requests.
-
-`POST /openapi/v1/worlds`, main Key required.
-
-`async=false` waits synchronously for the build to complete, up to 120 seconds; after a timeout it degrades and returns `generating`. For third-party web main flows, using the default asynchronous mode and polling the build status is recommended.
-
-Request body:
-
-| Field                         | Type    | Required | Description                                           |
-| ---------------------------- | ------- | ---- | ---------------------------------------------- |
-| `mode` | integer | Conditional | `1=adventure`, `2=directing`, `3=acting`. The 1.5 endpoint defaults to `1` and rejects other values with `400000` |
-| `model` | string | No | The 1.5 endpoint accepts only `happyoyster-1.5-adventure` and binds it automatically when omitted |
-| `async`                      | boolean | No   | Default `true`; `false` waits synchronously                  |
-| `creationModel` | string | No | Defaults to `simple`. Adventure 1.5 supports only `simple`. Only Directing accepts `scriptlist`. |
-| `prompt`                     | string  | Conditional | Required for Adventure / Acting first_frame and Directing simple; forbidden for ScriptList |
-| `eventStyle`                 | string  | No   | `normal` / `dramatic`                          |
-| `refWorldId`                 | string  | No   | Encrypted ID of the reference template world                            |
-| `perspective`                | string  | Conditional | Required for Adventure: `first_person` / `third_person`   |
-| `uploadMode`                 | string  | No   | Adventure / Acting: `first_frame` only |
-| `aspectRatio` | string | No | Acting only: `9:16` (default) / `16:9`; image ratio must match |
-| `firstFrameImage`            | object  | Conditional   | Required for Adventure / Acting and ScriptList; optional for Directing simple: `{ url or base64, referenceType }` |
-| `resolution` | string | No | Directing and Adventure 1.5 accept `480p` (default) or `720p`. Adventure 1.5 inherits the world setting at entry. An unsupported value such as `1080p` returns `400000` |
-| `layout`                     | string  | No   | Directing: `Stable` / `Fast`                       |
-| `narrative`                  | string  | No   | Directing: `Calm` / `Dramatic` / `Normal`          |
-| `inputImages`                | array   | No   | `[{ url or base64, referenceType }]`           |
-| `scriptList`                 | object  | Conditional | Required when `creationModel=scriptlist`              |
-
-Image reference objects `firstFrameImage`, `inputImages[]`, and `scriptList.subjects[].refImage` use either an HTTP(S) `url` or `base64` (raw or a `data:image/xxx;base64,...` URI), but not both. `referenceType` is optional and defaults to `default`. Decoded JPG/JPEG/PNG/WebP images must be strictly smaller than 30 MB and at most 4096×4096 pixels. Adventure / Directing first frames require a landscape width-to-height ratio of `1.5..2.0`; Acting first frames must match `aspectRatio` (`9:16` by default, or `16:9`).
-
-A blank `prompt` is treated as missing. Adventure / Acting first_frame and Directing simple require a non-empty `prompt`; ScriptList creation instead requires `scriptList.synopsis`.
-
-`creationModel=scriptlist` only supports Directing worlds and requires `firstFrameImage` containing either `url` or `base64`, and `scriptList`. It does not accept prompt / Adventure fields such as `prompt`, `layout`, `narrative`, `inputImages`, `perspective`, `uploadMode`, `sceneImage`, `roleImage`, `scenePrompt`, or `rolePrompt`. Both creation and runtime `update-script` require exactly 45 acts, ordered as continuous, non-duplicate turns 1 through 45.
-
-Complete ScriptList schema and constraints:
-
-| Field | Type | Required on create | Constraint |
-| ----- | ---- | ------------------ | ---------- |
-| `scriptList.synopsis` | string | Yes | Maximum 2,000 characters; not consumed by `update-script` |
-| `scriptList.videoTitle` | string | No | Maximum 128 characters |
-| `scriptList.scene` / `style` / `speed` / `language` | string | No | Maximum 64 characters each |
-| `scriptList.setting` | string | No | Maximum 2,000 characters |
-| `scriptList.soundtrack` | string | No | Maximum 500 characters |
-| `scriptList.prologue` | string | No | Maximum 1,000 characters |
-| `scriptList.videoTags` | string[] | No | At most 20 tags, 32 characters per tag |
-| `scriptList.subjects` | array | No | At most 6 entries; not consumed by `update-script` |
-| `subjects[].label` | string | No | `[character_1]` through `[character_6]`; auto-assigned in order when omitted; no duplicates |
-| `subjects[].name` / `gender` / `position` / `ethnicity` / `age` | string | No | Maximum 64 characters each |
-| `subjects[].type` | string | No | `character` / `animal` / `creature` / `narrator` |
-| `subjects[].refImage` | object | No | `{ url or base64, referenceType }`, subject to the common image constraints |
-| `subjects[].appearance` | string | No | Maximum 500 characters |
-| `subjects[].voice` | string | No | Maximum 200 characters |
-| `scriptList.acts` | array | Yes | Exactly 45 entries for both creation and update |
-| `acts[].turn` | integer | No | 1 through 45; defaults to the array position, and the final sequence must be ordered, continuous, and unique |
-| `acts[].content` | string | Yes | Non-empty; maximum 2,000 characters per act and 100,000 in total; each `[character_x]` must reference a defined subject |
-| `acts[].cameraType` | string | No | Default `Static`; `Static` / `Tracking` / `Pan Left` / `Pan Right` / `Tilt Up` / `Tilt Down` / `Push-in` / `Pull-out` / `POV Forward` / `POV Look Down` / `POV Look Up` / `POV Turn Left` / `POV Turn Right` |
-| `acts[].shotSize` | string | No | Default `Medium`; `Wide` / `Medium` / `Close-up` |
-| `acts[].cut` | string | No | Default `long-take`; `long-take` / `hard-cut` / `cut-in` / `cut-out` / `cutaway` / `cutback` / `camera movement transition` |
-
-Parameter errors use the OpenAPI business envelope consistently. Invalid parameters or enums, a `Content-Type` other than `application/json`, malformed JSON, image objects that pass both `url` and `base64`, empty or undecodable base64, image size / pixel / ratio violations, and invalid non-HTTP(S) image URLs all return HTTP `200` with `output.code=400000`; do not expect the legacy HTTP `400` / `415` behavior.
-
-Response data includes `encryptedWorldId`, `status` and `firstFrame`. Adventure 1.5 also returns `model`, which stays fixed during the build. Bailian checks account access.
-
-### 2. World List
-
-`GET /openapi/v1/worlds`, main Key required.
-
-Query: `page`, `pageSize`, `status`, `mode`, `model`. The 1.5 endpoint accepts only `happyoyster-1.5-adventure` when the optional `model` is provided. Other values return `400000`.
-
-- `page` defaults to `1`
-- `pageSize` defaults to `20`, maximum `100`
-- `status`: `ready` / `failed` / `generating`
-- `mode`: integer, `1=adventure`, `2=directing`, `3=acting`
-
-Response data: `items[]` + `pagination`.
-
-`items[]` fields: `encryptedWorldId`, `name`, `status`, `mode`, `model`, `previewUrl`, `createdAt`, `perspective`, `creationModel`, `uploadMode`. For Adventure 1.5, `model` identifies the model bound at creation.
-
-### 3. Query Build Status
-
-`GET /openapi/v1/worlds/build-status`
-
-Query: `encryptedWorldId` required.
-
-Response data: `encryptedWorldId`, `status`, `firstFrame`, `model`, `name` (ready only), `mode` (ready only). For Adventure 1.5, the creation model stays the same while the build is pending and after it succeeds or fails. Adventure 1.5 also returns nullable `data.width` and `data.height` in pixels once the actual dimensions are available.
-
-### 4. World Detail
-
-`GET /openapi/v1/worlds/detail`, main Key required.
-
-Query: `encryptedWorldId` required.
-
-Response data includes the complete creation information: `encryptedWorldId`, `name`, `status`, `mode`, `model` (bound at creation), `prompt`, `previewUrl`, `createdAt`, `updatedAt`, `creationModel`, `eventStyle`, `perspective`, `uploadMode`, `resolution`, `layout`, `narrative`, `refWorldId`, `firstFrameImage`, `inputImages`, `sceneImage`, `roleImage`, `scenePrompt`, `rolePrompt`, and `scriptList`. For ScriptList worlds, `prompt` is always `null`, while `scriptList` returns the complete structure persisted at creation. Image echoes contain only URL / `referenceType`, never base64.
-
-### 5. Delete World
-
-`POST /openapi/v1/worlds/delete`, main Key required.
-
-Body: `encryptedWorldId` required.
-
-Response data: `encryptedWorldId`, `deleted`.
-
-### 6. Get Travel Ticket
-
-`POST /openapi/v1/worlds/get-travel-credential`, main Key required.
-
-Issues a one-time credential for a world that is already ready. If the world is not ready, `403002` is returned.
-
-Body: `encryptedWorldId` required. Authentication relies solely on the gateway AK header; `signature` is no longer passed. The Adventure 1.5 entry response provides the session’s `model`.
-
-Response data: `ticket`, `expiresIn=1800` (30 minutes), `encryptedWorldId`. The ticket can be consumed only once; refreshing the temporary API Key does not require a new ticket.
-
-### 7. Start Travel
+### 1. Start Travel
 
 `POST /openapi/v1/travels/enter-travel`
 
 Authenticate with the temporary API Key and pass `ticket` in the body; both are required. Invalid or expired tickets return `401010`; already-used tickets return `401011`.
 
-Enter with a `ticket`. Adventure 1.5 accepts any JSON integer `maxExperienceTimeSec` from 60 through 600 seconds and defaults to 60. Non-integers return `400003`. Out-of-range integers such as 59 or 601 return `400004`. Correct the request and retry with the same valid ticket.
+Use the optional `maxExperienceTimeSec` field for the maximum Adventure session duration in seconds. Omit it for Directing and Acting.
+
+| Model | Allowed values | Omitted or `null` | Error for an unsupported integer |
+| --- | --- | --- | --- |
+| Adventure 1.0 | Configured tiers, by default `60`, `90`, and `120` | Server default, normally `60` | `400000` |
+| Adventure 1.5 | Any integer from `60` through `600`, inclusive | `60` | `400004` |
+
+For direct OpenAPI requests, a non-null value must be a JSON integer. Invalid types such as strings and fractional numbers return `400003`. Duration validation failures leave the ticket unused. Correct the value and retry before the ticket expires.
 
 Response data: `encryptedTravelId`, `encryptedWorldId`, `mode`, `model`, `creationModel`, `playUrl` (currently usually `null`), `firstFrame`, `rtcConfig`, `version`, `noStreamAutoEndTimeoutSec`, and `maxExperienceTimeSec`. `model` identifies the model the server selected for this Travel. `maxExperienceTimeSec` is the total duration granted for this Adventure. Directing and Acting have no such duration and may omit `model` or return `null`.
 
@@ -392,7 +187,7 @@ Adventure 1.5 entry returns `version="wanderV3"`. Pause, resume, rewind and scri
 
 After starting the Travel, the client should poll `/openapi/v1/travels/status`. If no streaming state (e.g. `rtcStatus=PUSHING`) is observed within `noStreamAutoEndTimeoutSec` seconds, the client should call `POST /openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END` so that the server marks this Travel as failed.
 
-### 8. Query Travel Status
+### 2. Query Travel Status
 
 `GET /openapi/v1/travels/status`
 
@@ -408,7 +203,7 @@ In Adventure 1.5, `output.data.userInstructions[].status` describes one instruct
 
 `chapters[]` fields: `chapterId`, `title`, `brief`, `actRange`, `startTime`, `endTime`, `chapterImage`.
 
-### 9. Rewind
+### 3. Rewind
 
 `POST /openapi/v1/travels/rewind`
 
@@ -418,7 +213,7 @@ Response data: `encryptedTravelId`, `status=running`, `actualRewindToSec`, `resu
 
 The server converts time using approximately four seconds per act and rounds to an act boundary, so the actual landing point may differ from the requested `rewindToSec`. `actualRewindToSec` is the actual rewind position in seconds; `resumedAtSec` has the same value and is retained for compatibility.
 
-### 10 / 11. Pause / Resume
+### 4 / 5. Pause / Resume
 
 `POST /openapi/v1/travels/pause`
 
@@ -428,7 +223,7 @@ Body: `encryptedTravelId` required.
 
 Response data: `encryptedTravelId`, `status` (`paused` for pause, `running` for resume).
 
-### 12. End
+### 6. End
 
 `POST /openapi/v1/travels/end`
 
@@ -441,7 +236,7 @@ Normal-end response data: `encryptedTravelId`, `status=completed`, `endedAt`, `d
 
 When `failCode=TRAVEL_NO_STREAM_AUTO_END` is passed, the response data has `status=failed` and additionally returns `errorCode` and `errorMessage`.
 
-### 13. Send Text Instruction
+### 7. Send Text Instruction
 
 `POST /openapi/v1/travels/instruct`
 
@@ -451,139 +246,107 @@ Response data: `encryptedTravelId`, `content`, `accepted`. `accepted=true` ackno
 
 In a single Adventure 1.5 session, duplicate text after trimming whitespace can return `accepted=true` with one original record during queuing, processing or cooldown. Read `output.code` and `output.message` for processor or queue failures (`500002` and `500003`).
 
-Script worlds with `creationModel=scriptlist` do not support sending instructions; calls return `403006 INSTRUCT_NOT_ALLOWED`. Use `update-script` for a full update instead.
+For worlds created with `creationModel=scriptlist`, this endpoint returns `403006 INSTRUCT_NOT_ALLOWED`. Send full script updates through the [server API](./server-api-reference.md) using `update-script`.
 
-### 14. ScriptList Full Update
+<a id="travel-example"></a>
 
-`POST /openapi/v1/travels/update-script`, main Key required.
+## 7. Travel Runtime Example
 
-Body: `encryptedTravelId` required, `scriptList` required. `scriptList.acts` must be exactly 45 entries, used to fully replace the current Travel script; ScriptList worlds do not support `instruct` incremental text instructions.
+Follow [steps 1–5 of the test checklist](./test-checklist.md#issue-token) to obtain `TOKEN`, `WORLD_MODEL` and an unused `TRAVEL_TICKET`. This example uses a Directing world and the same `BAILIAN_API_HOST` used to issue the temporary key. Entry creates a real session and consumes the ticket. Use curl to check the HTTP calls and the SDK to verify RTC playback.
 
-Response data: `encryptedTravelId`, `accepted`, `turnCount=45`.
-
-### 15. Travel List
-
-`GET /openapi/v1/travels`, main Key required.
-
-Query: `page`, `pageSize`, `status`, `encryptedWorldId`, `model`. The 1.5 endpoint accepts only `happyoyster-1.5-adventure` when the optional `model` is provided. Other values return `400000`.
-
-Response data: `items[]` + `pagination`.
-
-`items[]` fields: `encryptedTravelId`, `status`, `mode`, `encryptedWorldId`, `durationSec`, `createdAt`, `endedAt`. Adventure 1.5 also returns `model`.
-
-### 16. Query Artifacts
-
-`GET /openapi/v1/travels/artifacts`, main Key required.
-
-Only completed travels have artifacts.
-
-Query: `encryptedTravelId` required.
-
-Response data: `encryptedTravelId`, `composeStatus`, `video`.
-
-`video` always contains four fields: `original`, `withWatermark`, `withInstruction`, and `withInstructionAndWatermark`. Each value has the structure `{ url, status, resolution, durationSec }`; while composition is still in progress, `url=null` and `status=processing`.
-
-## 7. Current Limitations / Notes
-
-1. Query parameters are camelCase. The backend reads `pageSize`, `encryptedWorldId`, etc.; Bailian passes the query through as-is, so snake_case forms such as `page_size` are ignored or fall back to defaults.
-2. `mode` is a numeric type code, `1=adventure`, `2=directing`, `3=acting`. Creation, list filtering, and responses all use the numeric value; do not pass the legacy strings.
-3. After starting the Travel, the client must monitor the stream status with `noStreamAutoEndTimeoutSec` as the upper bound; if no streaming state (e.g. `PUSHING`) is observed within the timeout, call `/openapi/v1/travels/end` with `failCode=TRAVEL_NO_STREAM_AUTO_END`.
-4. Use the HTTP `User-Agent` header for world management and omit `userAgent` from creation, deletion and ticket request bodies. Android SDK 0.3.3 automatically includes `userAgent` in entry, instruction and end request bodies and in the Travel status query.
-5. Some server-side latency headers are not passed through to the SDK, for example `X-WorldModel-Request-Received-At-Ms` and `X-WorldModel-Request-Completed-At-Ms`.
-6. On the SDK side, use the gateway's built-in headers for latency: `req-arrive-time`, `resp-start-time`, `req-cost-time`, `x-envoy-upstream-service-time`.
-
-## 8. Complete Examples
-
-### 8.1 GET World List
+### 7.1 Enter Travel
 
 ```bash
-curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds?page=1&pageSize=10&mode=2" \
-  --header "Authorization: Bearer ${DASHSCOPE_API_KEY}"
+TRAVEL_API="https://${BAILIAN_API_HOST}/api/v2/apps/${WORLD_MODEL}/openapi/v1/travels"
+curl -sS "$TRAVEL_API/enter-travel" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"ticket\":\"$TRAVEL_TICKET\"}"
 ```
 
 ```json
 {
-  "request_id": "ddf3b005-...",
+  "request_id": "example-enter",
   "output": {
     "code": 0,
     "message": null,
     "data": {
-      "items": [],
-      "pagination": {
-        "page": 1,
-        "pageSize": 10,
-        "total": 0,
-        "hasMore": false
-      }
-    }
-  }
-}
-```
-
-### 8.2 POST Create World
-
-```bash
-curl --location "https://${BAILIAN_API_HOST}/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds" \
-  --header 'Content-Type: application/json' \
-  --header "Authorization: Bearer ${DASHSCOPE_API_KEY}" \
-  --data '{
-    "mode": 2,
-    "async": true,
-    "prompt": "An ancient city floating above the clouds",
-    "resolution": "720p",
-    "layout": "Stable",
-    "narrative": "Dramatic"
-  }'
-```
-
-```json
-{
-  "request_id": "...",
-  "output": {
-    "code": 0,
-    "message": null,
-    "data": {
+      "encryptedTravelId": "dHJhdmVsMTIz",
       "encryptedWorldId": "Zm9vYmFyMTIz",
-      "status": "generating",
-      "firstFrame": null
+      "mode": 2,
+      "creationModel": "simple",
+      "resolution": "720p",
+      "playUrl": null,
+      "firstFrame": "https://example.com/first-frame.jpg",
+      "rtcConfig": {
+        "channelId": "example-channel",
+        "appId": "example-rtc-app",
+        "token": "****",
+        "userId": "example-user"
+      },
+      "version": "storyV2",
+      "noStreamAutoEndTimeoutSec": 30
     }
   }
 }
 ```
 
-For Adventure 1.5, send a complete world creation request to the `happyoyster-1.5-adventure` endpoint with the following fields.
+Save the actual `output.data.encryptedTravelId` as `TRAVEL_ID`. Keep using the temporary key `TOKEN` for HTTP requests. The `rtcConfig.token` is only for RTC authentication.
 
-```json
-{ "mode": 1, "model": "happyoyster-1.5-adventure" }
+### 7.2 Poll Travel Status
+
+```bash
+curl -sS --get "$TRAVEL_API/status" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "encryptedTravelId=$TRAVEL_ID"
 ```
-
-The corresponding fields in a successful response show the bound model.
-
-```json
-{ "output": { "data": { "model": "happyoyster-1.5-adventure" } } }
-```
-
-### 8.3 Error Responses
-
-Business error (numeric code):
 
 ```json
 {
-  "request_id": "...",
+  "request_id": "example-status",
   "output": {
-    "code": 403003,
-    "message": "This operation requires the main API Key.",
-    "data": null
+    "code": 0,
+    "message": null,
+    "data": {
+      "encryptedTravelId": "dHJhdmVsMTIz",
+      "status": "running",
+      "resolution": "720p",
+      "rtcStatus": "PUSHING",
+      "updateTime": "2026-01-01T10:00:15Z",
+      "userInstructions": [],
+      "chapters": [],
+      "characterActions": [],
+      "environmentActions": []
+    }
   }
 }
 ```
 
-Proxy-layer error (string code):
+### 7.3 End Travel
+
+The example above shows an active stream. For a normal end, send only `encryptedTravelId`. If streaming never starts within the returned `noStreamAutoEndTimeoutSec`, include `"failCode":"TRAVEL_NO_STREAM_AUTO_END"` in the same request body and expect `failed`.
+
+```bash
+curl -sS "$TRAVEL_API/end" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"encryptedTravelId\":\"$TRAVEL_ID\"}"
+```
 
 ```json
 {
-  "request_id": "...",
-  "code": "ServiceUnavailable",
-  "message": "<503> ServiceUnavailable: downstream unreachable: ..."
+  "request_id": "example-end",
+  "output": {
+    "code": 0,
+    "message": null,
+    "data": {
+      "encryptedTravelId": "dHJhdmVsMTIz",
+      "status": "completed",
+      "endedAt": "2026-01-01T10:01:00Z",
+      "durationSec": 60
+    }
+  }
 }
 ```
+
+Return to [step 7 of the checklist](./test-checklist.md#travel-history) and match the record by `TRAVEL_ID`.

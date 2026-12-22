@@ -42,7 +42,7 @@ class RoutesTest(unittest.TestCase):
         fetch = RecordingFetch(response=json_response({"code": 0, "data": "ok"}))
         base_url = self.start_server(fetch)
 
-        headers = {"X-Happy-Oyster-Mode": "2"}
+        headers = {"X-Happy-Oyster-Model": "happyoyster-1.0-directing"}
         if body is not None:
             headers["content-type"] = "application/json"
         status, response_body = http_request(
@@ -62,292 +62,178 @@ class RoutesTest(unittest.TestCase):
             self.assertEqual(call["body"].decode("utf-8"), expected_body)
 
     def test_get_worlds_maps_to_openapi_worlds_list(self):
-        fetch = RecordingFetch(response=json_response({"code": 0, "data": []}))
-        base_url = self.start_server(fetch)
-
-        status, body = http_request(
-            f"{base_url}/server-api/worlds?page=1&filter=a%20b&mode=2"
+        self.assert_proxy_mapping(
+            request_path="/server-api/worlds?page=1&filter=a%20b",
+            expected_url=(
+                "https://example.test/api/v2/apps/happyoyster-1.0-directing"
+                "/openapi/v1/worlds?page=1&filter=a%20b"
+            ),
         )
 
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"code": 0, "data": []})
-        call = fetch.last_call
-        self.assertEqual(
-            call["url"],
-            "https://example.test/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds?page=1&filter=a%20b&mode=2",
-        )
-        self.assertEqual(call["method"], "GET")
-        self.assertIsNone(call["body"])
-
-    def test_bailian_business_error_passes_through(self):
-        upstream_body = {
+    def test_upstream_errors_preserve_status_and_payload_but_echo_the_selected_app(self):
+        model = "happyoyster-1.0-acting"
+        payload = {
             "request_id": "upstream-request-id",
             "output": {"code": 400000, "message": "Bailian validation failed", "data": {}},
         }
-        base_url = self.start_server(RecordingFetch(response=json_response(upstream_body)))
-        status, body = http_request(f"{base_url}/server-api/worlds?mode=2")
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), upstream_body)
-
-    def test_post_worlds_maps_to_openapi_world_creation(self):
-        fetch = RecordingFetch(response=json_response({"code": 0, "data": {"id": 1}}))
-        base_url = self.start_server(fetch)
-        request_body = b'{"mode":2,"title":"oyster"}'
-
-        status, body = http_request(
-            f"{base_url}/server-api/worlds",
-            method="POST",
-            body=request_body,
-            headers={"content-type": "application/json"},
-        )
-
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"code": 0, "data": {"id": 1}})
-        call = fetch.last_call
-        self.assertEqual(
-            call["url"],
-            "https://example.test/api/v2/apps/happyoyster-1.0-directing/openapi/v1/worlds",
-        )
-        self.assertEqual(call["body"], request_body)
-
-    def test_post_worlds_preserves_request_body_bytes(self):
-        body = b'{\n  "mode": 2,\n  "prompt": "oyster"\n}'
-        self.assert_proxy_mapping(
-            request_path="/server-api/worlds",
-            expected_url=(
-                "https://example.test/api/v2/apps/happyoyster-1.0-directing"
-                "/openapi/v1/worlds"
-            ),
-            method="POST",
-            body=body,
-            expected_body=body.decode("utf-8"),
-        )
-
-    def test_world_creation_routes_each_mode(self):
-        names = {
-            1: "happyoyster-1.5-adventure",
-            2: "happyoyster-1.0-directing",
-            3: "happyoyster-1.0-acting",
-        }
-        fetch = RecordingFetch(response=json_response({"code": 0, "data": {}}))
-        base_url = self.start_server(fetch)
-        for mode, name in names.items():
-            status, _ = http_request(
-                f"{base_url}/server-api/worlds",
-                method="POST",
-                body=json.dumps({"mode": mode}).encode("utf-8"),
-                headers={"content-type": "application/json"},
+        fetch = RecordingFetch()
+        url = self.start_server(fetch) + "/server-api/worlds"
+        for status in (200, 403):
+            fetch.response = json_response(payload, status_code=status)
+            fetch.response.headers = {"X-Happy-Oyster-Model": "untrusted"}
+            received, body, headers = http_request_with_headers(
+                url, headers={"X-Happy-Oyster-Model": model}
             )
-            self.assertEqual(status, 200)
-            self.assertEqual(
-                fetch.last_call["url"],
-                f"https://example.test/api/v2/apps/{name}/openapi/v1/worlds",
-            )
+            self.assertEqual(received, status)
+            self.assertEqual(body, fetch.response.body)
+            self.assertEqual(headers.get("X-Happy-Oyster-Model"), model)
 
-    def test_list_and_follow_up_route_by_mode(self):
-        fetch = RecordingFetch(response=json_response({"code": 0, "data": {}}))
-        base_url = self.start_server(fetch)
-        status, _ = http_request(f"{base_url}/server-api/worlds?page=1&mode=3")
-        self.assertEqual(status, 200)
-        self.assertIn("happyoyster-1.0-acting", fetch.last_call["url"])
-        status, _ = http_request(
-            f"{base_url}/server-api/travels?page=1",
-            headers={"X-Happy-Oyster-Mode": "1"},
-        )
-        self.assertEqual(status, 200)
-        self.assertIn("happyoyster-1.5-adventure", fetch.last_call["url"])
-        self.assertNotIn("x-happy-oyster-mode", fetch.last_call["headers"])
-
-    def test_missing_and_conflicting_modes_are_rejected_locally(self):
-        fetch = RecordingFetch(error=AssertionError("invalid mode reached upstream"))
-        base_url = self.start_server(fetch)
-        for path, headers in (
-            ("/server-api/worlds", {}),
-            ("/server-api/worlds?mode=1&mode=2", {}),
-            ("/server-api/worlds?mode=1", {"X-Happy-Oyster-Mode": "2"}),
-            ("/server-api/worlds?mode=1.9", {}),
-        ):
-            status, body = http_request(f"{base_url}{path}", headers=headers)
-            self.assertEqual(status, 200)
-            self.assertEqual(json.loads(body)["output"]["code"], "PARAM_INVALID")
-        self.assertEqual(fetch.calls, [])
-
-    def test_explicit_null_body_mode_conflicts_with_header(self):
-        fetch = RecordingFetch(error=AssertionError("invalid mode reached upstream"))
-        base_url = self.start_server(fetch)
-        status, body = http_request(
-            f"{base_url}/server-api/worlds",
-            method="POST",
-            body=b'{"mode":null}',
-            headers={"content-type": "application/json", "X-Happy-Oyster-Mode": "2"},
-        )
-        self.assertEqual(status, 200)
-        self.assert_gateway_error(body, "PARAM_INVALID", "Request mode must be 1, 2, or 3")
-        self.assertEqual(fetch.calls, [])
-
-    def test_adventure_15_routes_the_whole_lifecycle_and_strips_routing_headers(self):
-        model = "happyoyster-1.5-adventure"
-        headers = {"X-Happy-Oyster-Mode": "1"}
+    def test_all_apps_route_the_whole_lifecycle_by_header_only(self):
         fetch = RecordingFetch(response=json_response({"code": 0}))
         base_url = self.start_server(fetch)
-        for path, body in (
-            ("worlds", {"mode": 1, "model": model, "resolution": "720p"}),
-            ("worlds", {"mode": 1}),
-            (f"worlds?mode=1&page=1&model={model}", None),
-            ("worlds/build-status?encryptedWorldId=W", None),
-            ("worlds/detail?encryptedWorldId=W", None),
-            ("travel-credential", {"encryptedWorldId": "W"}),
-            (f"travels?page=1&model={model}", None),
-            ("travels/artifacts?encryptedTravelId=T", None),
-            ("worlds/delete", {"encryptedWorldId": "W"}),
+        for model in (
+            "happyoyster-1.0-adventure",
+            "happyoyster-1.5-adventure",
+            "happyoyster-1.0-directing",
+            "happyoyster-1.0-acting",
+        ):
+            for path, body in (
+                ("worlds", {"prompt": "oyster"}),
+                ("worlds?page=1", None),
+                (f"worlds?page=1&model={model}", None),
+                ("worlds/build-status?encryptedWorldId=W", None),
+                ("worlds/detail?encryptedWorldId=W", None),
+                ("travel-credential", {"encryptedWorldId": "W"}),
+                ("travels?page=1", None),
+                (f"travels?page=1&model={model}", None),
+                ("travels/artifacts?encryptedTravelId=T", None),
+                ("worlds/delete", {"encryptedWorldId": "W"}),
+            ):
+                with self.subTest(model=model, path=path):
+                    data = json.dumps(body).encode() if body else None
+                    _, response, headers = http_request_with_headers(
+                        f"{base_url}/server-api/{path}",
+                        method="POST" if body else "GET",
+                        headers={"X-Happy-Oyster-Model": model},
+                        body=data,
+                    )
+                    self.assertEqual(json.loads(response), {"code": 0})
+                    self.assertEqual(headers.get("Cache-Control"), "no-store")
+                    self.assertEqual(headers.get("X-Happy-Oyster-Model"), model)
+                    call = fetch.last_call
+                    self.assertEqual(call["body"], data)
+                    upstream = "worlds/get-travel-credential" if path == "travel-credential" else path
+                    self.assertEqual(
+                        call["url"],
+                        f"https://example.test/api/v2/apps/{model}/openapi/v1/{upstream}",
+                    )
+                    self.assertNotIn("x-happy-oyster-model", call["headers"])
+
+    def test_model_header_is_required_even_with_body_query_or_legacy_headers(self):
+        fetch = RecordingFetch(error=AssertionError("missing header reached upstream"))
+        base_url = self.start_server(fetch)
+        for path, body, headers in (
+            ("worlds", b'{"model":"happyoyster-1.5-adventure"}', {}),
+            ("worlds", b'{"mode":1}', {}),
+            ("worlds", b"{", {}),
+            ("worlds?model=happyoyster-1.0-adventure&mode=1", None, {}),
+            ("travels?model=happyoyster-1.0-directing", None, {}),
+            ("travel-credential", b'{"encryptedWorldId":"W"}', {"X-Happy-Oyster-Mode": "1"}),
+            ("worlds/detail?encryptedWorldId=W", None, {}),
         ):
             with self.subTest(path=path):
-                _, response, response_headers = http_request_with_headers(
+                status, data, received = http_request_with_headers(
                     f"{base_url}/server-api/{path}",
                     method="POST" if body else "GET",
                     headers=headers,
-                    body=json.dumps(body).encode() if body else None,
+                    body=body,
                 )
-                self.assertEqual(json.loads(response), {"code": 0})
-                self.assertEqual(response_headers.get("Cache-Control"), "no-store")
-                self.assertEqual(response_headers.get("X-Happy-Oyster-Model"), model)
+                self.assertEqual(status, 200)
+                self.assert_gateway_error(data, "PARAM_INVALID", "X-Happy-Oyster-Model is required")
+                self.assertNotIn("X-Happy-Oyster-Model", received)
+        self.assertEqual(fetch.calls, [])
+
+    def test_query_and_body_pass_through_without_routing_or_validation(self):
+        fetch = RecordingFetch(response=json_response({"output": {"code": 400000}}))
+        base_url = self.start_server(fetch)
+        app = "happyoyster-1.5-adventure"
+        for path, body in (
+            ("worlds?mode=3&model=other&model=&filter=a%20b", None),
+            ("travels?model=happyoyster-1.0-adventure", None),
+            ("worlds", b'{\n  "mode": 3, "model": "other"\n}'),
+            ("worlds", b"{"),
+            ("worlds", b"[]"),
+            ("worlds", b'{"mode":null,"model":null}'),
+        ):
+            with self.subTest(path=path, body=body):
+                _, data, headers = http_request_with_headers(
+                    f"{base_url}/server-api/{path}",
+                    method="POST" if body else "GET",
+                    body=body,
+                    headers={"X-Happy-Oyster-Model": app, "X-Happy-Oyster-Mode": "2"},
+                )
+                self.assertEqual(json.loads(data)["output"]["code"], 400000)
+                self.assertEqual(headers.get("X-Happy-Oyster-Model"), app)
                 call = fetch.last_call
-                self.assertEqual(call["body"], json.dumps(body).encode() if body else None)
-                upstream = "worlds/get-travel-credential" if path == "travel-credential" else path
+                self.assertEqual(call["body"], body)
                 self.assertEqual(
-                    call["url"],
-                    f"https://example.test/api/v2/apps/{model}/openapi/v1/{upstream}",
+                    call["url"], f"https://example.test/api/v2/apps/{app}/openapi/v1/{path}"
                 )
                 self.assertNotIn("x-happy-oyster-mode", call["headers"])
                 self.assertNotIn("x-happy-oyster-model", call["headers"])
 
-    def test_list_model_filters_and_trusted_route_echo(self):
-        model = "happyoyster-1.5-adventure"
-        response = json_response({})
-        response.headers = {"X-Happy-Oyster-Model": "untrusted"}
-        fetch = RecordingFetch(response=response)
-        base_url = self.start_server(fetch)
-        for path, headers in (
-            ("worlds?mode=1", {}),
-            (f"worlds?mode=1&model={model}", {}),
-            (f"travels?model={model}", {"X-Happy-Oyster-Mode": "1"}),
-            (f"worlds?mode=1&model={model}&model={model}", {"X-Happy-Oyster-Model": model}),
+    def test_model_header_requires_an_exact_supported_app_id(self):
+        fetch = RecordingFetch(error=AssertionError("invalid header reached upstream"))
+        url = self.start_server(fetch) + "/server-api/worlds"
+        for value in (
+            "",
+            "1",
+            "adventure",
+            "happyoyster-1.5-acting",
+            "../other-app",
+            "happyoyster-1.0-adventure/other",
+            "happyoyster-1.0-adventure, happyoyster-1.5-adventure",
         ):
-            _, _, received = http_request_with_headers(
-                f"{base_url}/server-api/{path}", headers=headers
-            )
-            self.assertEqual(received.get("X-Happy-Oyster-Model"), model)
-            self.assertEqual(
-                fetch.last_call["url"],
-                f"https://example.test/api/v2/apps/{model}/openapi/v1/{path}",
-            )
-        for mode in (2, 3):
-            _, _, received = http_request_with_headers(f"{base_url}/server-api/worlds?mode={mode}")
-            self.assertNotIn("X-Happy-Oyster-Model", received)
-
-    def test_conflicting_and_invalid_list_models_never_reach_upstream(self):
-        fetch = RecordingFetch(error=AssertionError("invalid filter reached upstream"))
-        base_url = self.start_server(fetch)
-        model = "happyoyster-1.5-adventure"
-        for path in ("worlds", "travels"):
-            for query, header in (
-                (f"model={model}&model=other-model", None),
-                (f"model={model}", "other-model"),
-                ("model=", None),
-                ("model=other", None),
-            ):
-                headers = {"X-Happy-Oyster-Mode": "1"}
-                if header:
-                    headers["X-Happy-Oyster-Model"] = header
-                _, data, received = http_request_with_headers(
-                    f"{base_url}/server-api/{path}?{query}", headers=headers
+            with self.subTest(value=value):
+                status, body, headers = http_request_with_headers(
+                    url,
+                    method="POST",
+                    body=b'{"model":"happyoyster-1.5-adventure"}',
+                    headers={"X-Happy-Oyster-Model": value},
                 )
-                self.assertNotIn("X-Happy-Oyster-Model", received)
-                self.assertEqual(json.loads(data)["output"]["code"], "PARAM_INVALID")
-        _, data = http_request(f"{base_url}/server-api/travels?mode=1&model={model}")
-        self.assertEqual(json.loads(data)["output"]["code"], "PARAM_INVALID")
+                self.assertEqual(status, 200)
+                self.assert_gateway_error(
+                    body, "PARAM_INVALID", "Unsupported or conflicting X-Happy-Oyster-Model"
+                )
+                self.assertNotIn("X-Happy-Oyster-Model", headers)
         self.assertEqual(fetch.calls, [])
 
-    def test_repeated_routing_headers_must_agree(self):
+    def test_repeated_model_headers_must_agree(self):
         fetch = RecordingFetch(response=json_response({"output": {"code": 0}}))
         base_url = self.start_server(fetch)
         model = "happyoyster-1.5-adventure"
-        for mode, app, expected in (
-            ("1", model, 0),
-            ("2", model, "PARAM_INVALID"),
-            ("1", "other", "PARAM_INVALID"),
+        for app, expected in (
+            (model, 0),
+            ("happyoyster-1.0-adventure", "PARAM_INVALID"),
+            ("other", "PARAM_INVALID"),
         ):
             conn = HTTPConnection(base_url.removeprefix("http://"), timeout=5)
             try:
                 conn.putrequest("GET", "/server-api/worlds")
-                conn.putheader("X-Happy-Oyster-Mode", "1")
-                conn.putheader("X-Happy-Oyster-Mode", mode)
                 conn.putheader("X-Happy-Oyster-Model", model)
-                conn.putheader("X-Happy-Oyster-Model", app)
+                conn.putheader("x-happy-oyster-model", app)
                 conn.endheaders()
-                self.assertEqual(json.loads(conn.getresponse().read())["output"]["code"], expected)
+                response = conn.getresponse()
+                self.assertEqual(json.loads(response.read())["output"]["code"], expected)
+                self.assertEqual(
+                    response.getheader("X-Happy-Oyster-Model"), model if expected == 0 else None
+                )
             finally:
                 conn.close()
         self.assertEqual(len(fetch.calls), 1)
 
-    def test_invalid_creation_payloads_reach_upstream_unchanged_only_with_a_valid_route(self):
-        fetch = RecordingFetch(response=json_response({"output": {"code": 400000}}))
-        url = self.start_server(fetch) + "/server-api/worlds"
-        for body in (b"{", b"{}", b"[]"):
-            _, missing = http_request(url, method="POST", body=body)
-            self.assertEqual(json.loads(missing)["output"]["code"], "PARAM_INVALID")
-            _, routed = http_request(
-                url, method="POST", body=body, headers={"X-Happy-Oyster-Mode": "1"}
-            )
-            self.assertEqual(json.loads(routed)["output"]["code"], 400000)
-            self.assertEqual([call["body"] for call in fetch.calls], [body])
-            fetch.calls.clear()
-
-    def test_adventure_creation_accepts_the_exact_model_without_a_mode(self):
-        model = "happyoyster-1.5-adventure"
-        fetch = RecordingFetch(response=json_response({}))
-        base_url = self.start_server(fetch)
-        _, _, received = http_request_with_headers(
-            f"{base_url}/server-api/worlds",
-            method="POST",
-            body=json.dumps({"model": model}).encode(),
-        )
-        self.assertEqual(received.get("X-Happy-Oyster-Model"), model)
-        self.assertEqual(
-            fetch.last_call["url"],
-            f"https://example.test/api/v2/apps/{model}/openapi/v1/worlds",
-        )
-
-    def test_conflicting_or_invalid_models_never_reach_upstream(self):
-        fetch = RecordingFetch(error=AssertionError("invalid model reached upstream"))
-        base_url = self.start_server(fetch)
-        model = "happyoyster-1.5-adventure"
-        invalid = "Unsupported model for the requested mode"
-        for mode, header, body in (
-            (1, model, {"model": "other-model"}),
-            (2, model, None),
-            (3, None, {"model": model}),
-            (1, "unknown", None),
-            (1, "happyoyster-1.0-directing", None),
-            (1, None, {"model": None}),
-            (1, None, {"model": "../other-app"}),
-        ):
-            headers = {"X-Happy-Oyster-Mode": str(mode)}
-            if header:
-                headers["X-Happy-Oyster-Model"] = header
-            _, response = http_request(
-                f"{base_url}/server-api/worlds",
-                method="POST" if body else "GET",
-                headers=headers,
-                body=json.dumps(body).encode() if body else None,
-            )
-            self.assert_gateway_error(response, "PARAM_INVALID", invalid)
-        self.assertEqual(fetch.calls, [])
-
     def test_post_worlds_forwards_first_frame_fields(self):
         request_body = {
-            "mode": 1,
-            "model": "happyoyster-1.5-adventure",
             "resolution": "720p",
             "async": True,
             "perspective": "first_person",
@@ -359,7 +245,12 @@ class RoutesTest(unittest.TestCase):
             },
         }
 
-        upstream = {"output": {"code": 0, "data": {"encryptedWorldId": "world-1", "model": request_body["model"]}}}
+        upstream = {
+            "output": {
+                "code": 0,
+                "data": {"encryptedWorldId": "world-1", "model": "happyoyster-1.5-adventure"},
+            }
+        }
         fetch = RecordingFetch(response=json_response(upstream))
         base_url = self.start_server(fetch)
 
@@ -367,7 +258,10 @@ class RoutesTest(unittest.TestCase):
             f"{base_url}/server-api/worlds",
             method="POST",
             body=json.dumps(request_body).encode("utf-8"),
-            headers={"content-type": "application/json"},
+            headers={
+                "content-type": "application/json",
+                "X-Happy-Oyster-Model": "happyoyster-1.5-adventure",
+            },
         )
 
         self.assertEqual(status, 200)
@@ -381,7 +275,6 @@ class RoutesTest(unittest.TestCase):
 
     def test_post_worlds_forwards_scriptlist_base64_image_refs(self):
         request_body = {
-            "mode": 2,
             "async": True,
             "creationModel": "scriptlist",
             "resolution": "720p",
@@ -415,7 +308,10 @@ class RoutesTest(unittest.TestCase):
             f"{base_url}/server-api/worlds",
             method="POST",
             body=json.dumps(request_body).encode("utf-8"),
-            headers={"content-type": "application/json"},
+            headers={
+                "content-type": "application/json",
+                "X-Happy-Oyster-Model": "happyoyster-1.0-directing",
+            },
         )
 
         self.assertEqual(status, 200)
@@ -518,6 +414,7 @@ class RoutesTest(unittest.TestCase):
             f"{base_url}/server-api/temp-api-key?expire_in_seconds=1800", method="POST"
         )
         self.assertEqual(headers.get("Cache-Control"), "no-store")
+        self.assertNotIn("X-Happy-Oyster-Model", headers)
 
         self.assertEqual(status, 200)
         self.assertEqual(
@@ -530,6 +427,17 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(call["method"], "POST")
         self.assertEqual(call["headers"]["authorization"], "Bearer sk-test")
         self.assertIsNone(call["body"])
+
+    def test_temp_api_key_ignores_model_header_and_does_not_echo_it(self):
+        fetch = RecordingFetch(response=json_response({"token": "st-test"}))
+        url = self.start_server(fetch) + "/server-api/temp-api-key"
+        _, body, headers = http_request_with_headers(
+            url, method="POST", headers={"X-Happy-Oyster-Model": "happyoyster-1.5-adventure"}
+        )
+        self.assertEqual(json.loads(body), {"token": "st-test"})
+        self.assertEqual(fetch.last_call["url"], "https://example.test/api/v1/tokens")
+        self.assertNotIn("x-happy-oyster-model", fetch.last_call["headers"])
+        self.assertNotIn("X-Happy-Oyster-Model", headers)
 
     def test_temp_api_key_rejects_invalid_ttl_types_and_non_decimal_strings(self):
         fetch = RecordingFetch(error=AssertionError("invalid ttl must not call upstream"))
@@ -611,7 +519,8 @@ class RoutesTest(unittest.TestCase):
         logger = Mock()
         base_url = self.start_server(fetch, logger)
         status, body, headers = http_request_with_headers(
-            f"{base_url}/server-api/worlds?mode=1&filter=private-value"
+            f"{base_url}/server-api/worlds?filter=private-value",
+            headers={"X-Happy-Oyster-Model": "happyoyster-1.5-adventure"},
         )
 
         self.assertEqual(status, 200)
