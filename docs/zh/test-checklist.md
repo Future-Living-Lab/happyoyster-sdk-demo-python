@@ -85,7 +85,7 @@ http://192.168.1.23:3100/server-api
 - 本 demo 自身错误读取 `output.code`，其 `output.message` 以 `[happyoyster-sdk-demo-python]` 开头；百炼响应保持原样。
 - World 管理请求使用 HTTP `User-Agent`，创建、删除和换票的请求体省略 `userAgent`。Android SDK 0.3.3 在进房、发送指令和结束体验时自动传入请求体字段 `userAgent`，在查询 Travel 状态时自动附带同名查询参数。
 - 当前 demo 按单用户 / 单主 API Key 场景演示，不做业务用户隔离。
-- 百炼网关注入 workspace 时，World / Travel 按 `uid + workspace` 隔离；跨 workspace 的 World 断言 `403001`，Travel 断言 `404000`。不要自行构造 `x-dashscope-*` / `X-Ho-*` Header。
+- 四个模型共用一个工作空间。SDK 使用与服务端相同的 `BAILIAN_API_HOST`。切换模型时，更新业务请求的 `X-Happy-Oyster-Model` 和 `SDKConfig.model`，无需更换 Host。申请临时密钥时省略模型头。请勿自行构造 `x-dashscope-*` 或 `X-Ho-*` 请求头。
 
 在运行 curl 的终端中设置与 Demo 相同的 `BAILIAN_API_HOST`（裸域名），并按步骤记录以下变量。请勿将密钥或 ticket 写入脚本或日志。
 
