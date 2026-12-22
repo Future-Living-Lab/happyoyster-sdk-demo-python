@@ -208,6 +208,26 @@ class RoutesTest(unittest.TestCase):
                 self.assertNotIn("X-Happy-Oyster-Model", headers)
         self.assertEqual(fetch.calls, [])
 
+    def test_rejected_post_closes_connection_before_reading_the_image(self):
+        fetch = RecordingFetch(response=json_response({"output": {"code": 0}}))
+        base_url = self.start_server(fetch)
+        conn = HTTPConnection(base_url.removeprefix("http://"), timeout=5)
+        self.addCleanup(conn.close)
+        path = "/server-api/worlds"
+        conn.putrequest("POST", path)
+        conn.putheader("Content-Length", str(10 * 1024 * 1024))
+        conn.endheaders()
+        response = conn.getresponse()
+        self.assert_gateway_error(
+            response.read(), "PARAM_INVALID", "X-Happy-Oyster-Model is required"
+        )
+        self.assertTrue(response.will_close)
+        self.assertEqual(fetch.calls, [])
+
+        conn.request("GET", path, headers={"X-Happy-Oyster-Model": "happyoyster-1.5-adventure"})
+        self.assertEqual(json.loads(conn.getresponse().read())["output"]["code"], 0)
+        self.assertEqual(len(fetch.calls), 1)
+
     def test_repeated_model_headers_must_agree(self):
         fetch = RecordingFetch(response=json_response({"output": {"code": 0}}))
         base_url = self.start_server(fetch)

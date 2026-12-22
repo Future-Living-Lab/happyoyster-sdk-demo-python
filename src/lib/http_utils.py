@@ -19,12 +19,14 @@ def send_body(handler, status_code, body, content_type=TEXT_CONTENT_TYPE, *, hea
     handler.wfile.write(data)
 
 
-def send_json(handler, status_code, data):
+def send_json(handler, status_code, data, *, headers=None):
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    send_body(handler, status_code, f"{payload}\n", JSON_CONTENT_TYPE)
+    send_body(handler, status_code, f"{payload}\n", JSON_CONTENT_TYPE, headers=headers)
 
 
 def send_gateway_error(handler, code, message, data=None):
+    # A rejected POST may still have an unread image. Close instead of draining it.
+    headers = {"Connection": "close"} if handler.command == "POST" else None
     send_json(
         handler,
         200,
@@ -36,6 +38,7 @@ def send_gateway_error(handler, code, message, data=None):
                 "data": data if data is not None else {},
             },
         },
+        headers=headers,
     )
 
 
